@@ -1,6 +1,7 @@
 *
 !requirements.txt
 !service.py
+!recovery.py
 !metadata.py
 !metadata_corrections.json
 !restore_backup.py

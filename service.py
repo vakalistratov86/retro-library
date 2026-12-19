@@ -20,8 +20,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, unquote, urlsplit, parse_qs
 import uuid
 import sys
+from recovery import Recovery
 
 metadata_manager = None
+recovery = None
 
 ROOT = Path(os.getenv('LIBRARY_ROOT', '/library'))
 STATE = Path(os.getenv('STATE_ROOT', '/state'))
@@ -115,6 +117,32 @@ def inventory():
     return result
 
 
+def disc_dependencies(rel):
+    """Resolve M3U -> CUE -> tracks once, for both selection and progress."""
+    pending = [rel]
+    seen = {rel}
+    for path in pending:
+        if len(pending) > 1000:
+            raise ValueError('Слишком много зависимостей диска')
+        if PurePosixPath(path).suffix.lower() not in ('.cue', '.m3u'):
+            continue
+        local = safe_path(ROOT, path)
+        if not local.is_file():
+            continue
+        content = local.read_text('utf-8-sig', errors='replace')
+        if path.lower().endswith('.cue'):
+            refs = re.findall(r'FILE\s+"([^"]+)"', content, re.I)
+        else:
+            refs = [v.strip() for v in content.splitlines() if v.strip() and not v.startswith('#')]
+        for ref in refs:
+            dep = (PurePosixPath(path).parent / ref).as_posix()
+            safe_path(ROOT, dep)
+            if dep not in seen:
+                seen.add(dep)
+                pending.append(dep)
+    return pending[1:]
+
+
 def catalog():
     games = []
     selection = read_json(STATE / 'selection.json', {})
@@ -125,41 +153,25 @@ def catalog():
             rel = item['path'].split('RetroArch/', 1)[-1]
             artlabel = re.sub(r'[&*/:`<>?\\|]', '_', item['label'])
             cover = 'thumbnails/' + db + '/Named_Boxarts/' + artlabel + '.png'
-            dependencies = []
-            if Path(rel).suffix.lower() in ('.cue', '.m3u') and (ROOT / rel).is_file():
-                content = (ROOT / rel).read_text('utf-8-sig', errors='replace')
-                refs = re.findall(r'FILE\s+"([^"]+)"', content, re.I) if rel.lower().endswith('.cue') else [v.strip() for v in content.splitlines() if v.strip() and not v.startswith('#')]
-                dependencies = [(PurePosixPath(rel).parent / ref).as_posix() for ref in refs]
+            dependencies = disc_dependencies(rel)
             games.append({'system': system, 'label': item['label'], 'path': rel, 'dependencies': dependencies, 'selected': selection.get(rel, True), 'metadata': metadata.get(rel, {}), 'cover': cover if (ROOT / cover).is_file() else None})
     return games
 
 
-def sync_sources():
+def sync_sources(games=None):
     """Derive device playlists; the full NAS library is never reduced by selection."""
     files = inventory()
     selection = read_json(STATE / 'selection.json', {})
-    games = catalog()
+    if games is None:
+        games = catalog()
     selected, excluded = set(), set()
     for game in games:
         paths = {game['path'], *game['dependencies']}
-        # Resolve nested M3U -> CUE -> BIN dependencies without following external paths.
-        pending = list(paths)
-        for rel in pending:
-            if len(pending) > 1000:
-                raise ValueError('Слишком много зависимостей диска')
-            local = safe_path(ROOT, rel)
-            if local.is_file() and local.suffix.lower() in ('.cue', '.m3u'):
-                content = local.read_text('utf-8-sig', errors='replace')
-                refs = re.findall(r'FILE\s+"([^"]+)"', content, re.I) if local.suffix.lower() == '.cue' else [l.strip() for l in content.splitlines() if l.strip() and not l.startswith('#')]
-                for ref in refs:
-                    dep = (PurePosixPath(rel).parent / ref).as_posix()
-                    safe_path(ROOT, dep)
-                    if dep not in paths:
-                        paths.add(dep)
-                        pending.append(dep)
+        safe_path(ROOT, game['path'])
         db = SYSTEMS[game['system']][0]
         label = re.sub(r'[&*/:`<>?\\|]', '_', game['label'])
-        paths.update(f'thumbnails/{db}/{kind}/{label}.png' for kind in ('Named_Boxarts', 'Named_Snaps', 'Named_Titles'))
+        game['artwork'] = [f'thumbnails/{db}/{kind}/{label}.png' for kind in ('Named_Boxarts', 'Named_Snaps', 'Named_Titles')]
+        paths.update(game['artwork'])
         (selected if game['selected'] else excluded).update(paths)
     excluded.difference_update(selected)  # Shared tracks stay while any selected game needs them.
     sources = {rel: safe_path(ROOT, rel) for rel in files if rel not in excluded and (rel in selected or selection.get(rel, True))}
@@ -238,7 +250,7 @@ class DAV:
                     raise RuntimeError(f'Не удалось создать папку Apple TV: {current} (HTTP {code})')
             self.directories.add(current)
 
-    def remote_hash(self, rel, destination=None):
+    def remote_hash(self, rel, destination=None, progress=None):
         conn = http.client.HTTPConnection(TARGET, 8080, timeout=45)
         h = hashlib.sha256()
         size = 0
@@ -248,28 +260,44 @@ class DAV:
             if response.status != 200 or 'RetroArch' not in response.getheader('Server', ''):
                 raise RuntimeError(f'Чтение Apple TV: HTTP {response.status}: {rel}')
             with (destination.open('wb') if destination else contextlib.nullcontext()) as f:
-                while chunk := response.read(1024 * 1024):
+                while chunk := response.read(256 * 1024):
                     h.update(chunk)
                     size += len(chunk)
+                    if progress:
+                        progress('verify', size)
                     if f:
                         f.write(chunk)
             return h.hexdigest(), size
         finally:
             conn.close()
 
-    def publish(self, rel, local, overwrite=False):
+    def publish(self, rel, local, overwrite=False, progress=None):
         staging = 'downloads/RetroArch-Sync-Temp/' + hashlib.sha256(rel.encode()).hexdigest() + '.part'
         self.mkdirs(str(PurePosixPath(staging).parent))
         self.mkdirs(str(PurePosixPath(rel).parent))
+        def chunks(stream):
+            sent = 0
+            while chunk := stream.read(256 * 1024):
+                yield chunk
+                # http.client resumes this iterator after sendall returns.
+                sent += len(chunk)
+                if progress:
+                    progress('send', sent)
+
         with local.open('rb') as f:
-            self.request('PUT', '/' + staging, f, {'Content-Length': str(local.stat().st_size), 'Content-Type': 'application/octet-stream'})
-        actual, size = self.remote_hash(staging)
+            if progress:
+                progress('send', 0)
+            self.request('PUT', '/' + staging, chunks(f), {'Content-Length': str(local.stat().st_size), 'Content-Type': 'application/octet-stream'})
+        if progress:
+            progress('verify', 0)
+        actual, size = self.remote_hash(staging, progress=progress)
         if actual != digest(local) or size != local.stat().st_size:
             raise RuntimeError('Контрольная сумма после передачи не совпадает: ' + rel)
         self.request('MOVE', '/' + staging, headers={'Destination': 'http://' + TARGET + ':8080/' + quote(rel, safe='/'), 'Overwrite': 'T' if overwrite else 'F'})
 
 
 def scan_once():
+    global recovery
     if not sync_lock.acquire(blocking=False):
         return
     connected = False
@@ -277,7 +305,8 @@ def scan_once():
         dav = DAV()
         with lock:
             status.update(phase='scanning', error='')
-            sources = sync_sources()
+            games = catalog()
+            sources = sync_sources(games)
             files = {rel: p.stat().st_size for rel, p in sources.items()}
         dav.listing('')  # Identity check: never interpret an unreachable server as an empty library.
         connected = True
@@ -308,33 +337,43 @@ def scan_once():
             if state in ('missing', 'update'):
                 missing.append((rel, state))
         with lock:
+            recovery = Recovery(games, results)
             status.update(online=True, files=results, checked=now(), phase='syncing' if missing else 'idle')
         # Content first, playlists last. Existing ROMs, BIOS and artwork are never overwritten.
         for rel, previous in sorted(missing, key=lambda x: (x[0].startswith('playlists/'), x[0])):
             with lock:
-                status['current'] = rel
                 if rel.startswith('playlists/'):
                     # A playlist must not advertise a file that failed to upload.
                     game_paths = [i['path'].split('RetroArch/', 1)[-1] for i in read_json(sources[rel], {})['items']]
-                    if any(results.get(p, {}).get('state') != 'present' for p in game_paths):
+                    if any(results.get(p, {}).get('state') != 'present'
+                           for game in game_paths for p in recovery.required.get(game, {game})):
                         continue
                 # Recheck selection after a long transfer before starting the next file.
+                status['current'] = rel
+                recovery.start(rel)
                 latest_sources = sync_sources()
-                if rel not in latest_sources:
-                    continue
+                if latest_sources.keys() != sources.keys() or latest_sources[rel].stat().st_size != files[rel]:
+                    recovery.current = None
+                    wake.set()
+                    break
                 local = latest_sources[rel]
                 if previous == 'update':
                     current, _ = dav.remote_hash(rel)
                     if current != acknowledged.get(rel):
                         results[rel]['state'] = 'conflict'
+                        recovery.current = None
+                        status['current'] = None
+                        recovery.update_counts()
                         continue
                     # Retain the previously acknowledged playlist before an intentional library update.
                     backup = STATE / 'playlist-history' / (uuid.uuid4().hex + '.lpl')
                     backup.parent.mkdir(exist_ok=True)
                     dav.remote_hash(rel, backup)
-                dav.publish(rel, local, overwrite=previous == 'update')
+                dav.publish(rel, local, overwrite=previous == 'update', progress=recovery.measure)
                 results[rel]['state'] = 'present'
                 results[rel]['remote_size'] = local.stat().st_size
+                recovery.finish()
+                status['current'] = None
                 if rel.startswith('playlists/'):
                     acknowledged[rel] = digest(local)
                 atomic_json(STATE / 'acknowledged.json', acknowledged)
@@ -695,6 +734,13 @@ def make_backup(destination, capture=True):
         backup_lock.release()
 
 
+def progress_snapshot():
+    tracker = recovery
+    result = {key: status[key] for key in ('phase', 'online', 'error', 'checked')}
+    result['progress'] = tracker.snapshot(result['phase']) if tracker else None
+    return result
+
+
 def state_snapshot():
     # Reading the progress object is intentionally independent of the library lock:
     # archive creation and large uploads must not block the UI.
@@ -705,6 +751,7 @@ def state_snapshot():
     snap['bios'] = [{'path': p, 'size': size, 'md5': digest(ROOT / p, 'md5'), 'known_good': digest(ROOT / p, 'md5') == BIOS_MD5.get(Path(p).name.lower()) if Path(p).name.lower() in BIOS_MD5 else None} for p, size in files.items() if p.startswith('system/')]
     snap['metadata_queue'] = metadata_manager.queue.qsize() if metadata_manager else 0
     snap['metadata_current'] = metadata_manager.running if metadata_manager else None
+    snap.update(progress_snapshot())
     return snap
 
 
@@ -712,7 +759,7 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
     def log_message(self, fmt, *args):
-        if '/api/state' not in str(args):
+        if not any(path in str(args) for path in ('/api/state', '/api/progress')):
             super().log_message(fmt, *args)
 
     def send_bytes(self, code, content, content_type='application/json; charset=utf-8', extra=None):
@@ -746,8 +793,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if parsed.path == '/api/state':
                 self.json(state_snapshot())
+            elif parsed.path == '/api/progress':
+                self.json(progress_snapshot())
             elif parsed.path == '/health':
-                self.json({'ok': True})
+                self.json({'ok': True, 'version': '1.2.0'})
             elif parsed.path == '/api/backup/download':
                 name = parse_qs(parsed.query).get('name', [''])[0]
                 self.send_file(backup_path(name), True)

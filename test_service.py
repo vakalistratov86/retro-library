@@ -30,7 +30,7 @@ class FakeDAV:
             destination.write_bytes(content)
         return hashlib.sha256(content).hexdigest(), len(content)
 
-    def publish(self, rel, local, overwrite=False):
+    def publish(self, rel, local, overwrite=False, progress=None):
         if rel in self.data and not overwrite:
             raise RuntimeError('overwrite refused')
         self.data[rel] = local.read_bytes()
@@ -41,7 +41,8 @@ class ServiceTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
-        self.patches = [patch.object(s, 'ROOT', self.root / 'library'), patch.object(s, 'STATE', self.root / 'state')]
+        self.patches = [patch.object(s, 'ROOT', self.root / 'library'), patch.object(s, 'STATE', self.root / 'state'),
+                        patch.object(s, 'recovery', None)]
         for p in self.patches:
             p.start()
         s.ROOT.mkdir()
@@ -84,6 +85,140 @@ class ServiceTest(unittest.TestCase):
             s.scan_once()
         self.assertFalse(s.status['online'])
         self.assertEqual(FakeDAV.publishes, [])
+        self.assertIsNone(s.progress_snapshot()['progress'])
+
+    def test_progress_for_nested_discs_art_and_selection(self):
+        prefix = 'downloads/Library/PlayStation/'
+        self.file(prefix + 'set.m3u', b'disc.cue\n')
+        self.file(prefix + 'disc.cue', b'FILE "track.bin" BINARY\n')
+        self.file(prefix + 'track.bin')
+        self.file('system/test.bin')
+        self.file('downloads/Library/NES/skip.nes')
+        s.add_playlist_entry('PlayStation', 'set.m3u')
+        s.add_playlist_entry('NES', 'skip.nes')
+        s.set_selection(['downloads/Library/NES/skip.nes'], False)
+        art = 'thumbnails/' + s.SYSTEMS['PlayStation'][0] + '/Named_Snaps/set.png'
+        self.file(art)
+        snapshots = {}
+
+        class ObservedDAV(FakeDAV):
+            def publish(self, rel, local, overwrite=False, progress=None):
+                snapshots[rel] = s.progress_snapshot()['progress']
+                super().publish(rel, local, overwrite)
+
+        with patch.object(s, 'DAV', ObservedDAV):
+            s.scan_once()
+        first = next(iter(snapshots.values()))
+        self.assertEqual(first['queue'], dict(downloads=3, thumbnails=1, system=1, playlists=2))
+        self.assertEqual(first['games_total'], 1)
+        for path in (prefix + 'track.bin', art):
+            self.assertEqual(snapshots[path]['current']['game'], prefix + 'set.m3u')
+        self.assertEqual(snapshots[prefix + 'track.bin']['games'], 0)
+        self.assertEqual(snapshots[art]['games'], 1)
+        last = s.progress_snapshot()['progress']
+        self.assertEqual((last['files'], last['files_total'], sum(last['queue'].values())), (7, 7, 0))
+        self.assertIsNone(last['current'])
+
+    def test_progress_rates_pause_and_conflicts(self):
+        results = {'downloads/test.bin': dict(state='missing', size=1000),
+                   'system/test.bin': dict(state='conflict', size=10)}
+        with patch('recovery.time.monotonic', side_effect=[0, 0, 0, 1, 1, 7, 8, 8, 9, 9, 9]):
+            tracker = s.Recovery([], results)
+            tracker.start('downloads/test.bin')
+            tracker.measure('send', 0)
+            tracker.measure('send', 500)
+            send = tracker.snapshot('syncing')['current']
+            self.assertEqual((send['speed'], send['eta'], send['queue_eta']), (500, 1, 3))
+            self.assertIsNone(tracker.snapshot('syncing')['current']['speed'])
+            tracker.measure('send', 1000)
+            tracker.measure('verify', 0)
+            tracker.measure('verify', 250)
+            verify = tracker.snapshot('syncing')['current']
+            self.assertEqual((verify['speed'], verify['eta'], verify['queue_eta']), (250, 3, 3))
+            self.assertIsNone(tracker.snapshot('waiting')['current']['queue_eta'])
+        self.assertEqual(tracker.counts['conflicts'], 1)
+        self.assertEqual(sum(tracker.counts['queue'].values()), 1)
+
+    def test_streamed_put_readback_and_failed_verification(self):
+        data = b'x' * (512 * 1024 + 17)
+        local = self.file('downloads/test.bin', data)
+        dav = s.DAV()
+        samples = []
+        requests = []
+
+        class Device(s.BaseHTTPRequestHandler):
+            def do_PUT(self):
+                requests.append(self.command)
+                self.server.data = self.rfile.read(int(self.headers['Content-Length']))
+                self.send_response(201)
+                self.end_headers()
+
+            def do_GET(self):
+                requests.append(self.command)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(self.server.data + self.server.extra)
+
+            def do_MOVE(self):
+                requests.append(self.command)
+                self.send_response(201)
+                self.end_headers()
+
+            server_version = 'RetroArch'
+
+        with s.ThreadingHTTPServer(('127.0.0.1', 0), Device) as device:
+            device.extra = b''
+            threading.Thread(target=device.serve_forever, daemon=True).start()
+            connection = http.client.HTTPConnection
+            def connect(host, port, timeout):
+                return connection('127.0.0.1', device.server_port, timeout=timeout)
+            try:
+                with patch.object(dav, 'mkdirs'), patch.object(http.client, 'HTTPConnection', connect):
+                    dav.publish('downloads/test.bin', local, progress=lambda *part: samples.append(part))
+                    self.assertEqual(device.data, data)
+                    self.assertEqual(samples, [(stage, n) for stage in ('send', 'verify')
+                                              for n in (0, 262144, 524288, len(data))])
+                    device.extra = b'corrupt'
+                    with self.assertRaises(RuntimeError):
+                        dav.publish('downloads/test.bin', local)
+                    self.assertEqual(requests, ['PUT', 'GET', 'MOVE', 'PUT', 'GET'])
+            finally:
+                device.shutdown()
+
+    def test_progress_endpoint_works_during_upload_and_on_failure(self):
+        self.file('downloads/test.nes')
+        ready = threading.Event()
+        release = threading.Event()
+
+        class PausedDAV(FakeDAV):
+            def publish(self, rel, local, overwrite=False, progress=None):
+                progress('send', 0)
+                progress('send', 2)
+                ready.set()
+                release.wait(5)
+                raise ConnectionError('lost connection')
+
+        with patch.object(s, 'DAV', PausedDAV), s.ThreadingHTTPServer(('127.0.0.1', 0), s.Handler) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            worker = threading.Thread(target=s.scan_once)
+            worker.start()
+            try:
+                self.assertTrue(ready.wait(3))
+                conn = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=2)
+                conn.request('GET', '/api/progress')
+                snapshot = json.loads(conn.getresponse().read())
+                conn.close()
+                self.assertEqual(snapshot['progress']['current']['done'], 2)
+                self.assertNotIn('games', snapshot)
+            finally:
+                release.set()
+                worker.join()
+                server.shutdown()
+        failed = s.progress_snapshot()
+        self.assertEqual(failed['phase'], 'error')
+        self.assertIsNone(failed['progress']['current']['speed'])
+        self.assertEqual(failed['progress']['queue']['downloads'], 1)
+        self.assertEqual(failed['progress']['files'], 0)
 
     def test_only_acknowledged_playlist_can_update(self):
         self.file('downloads/Library/NES/first.nes')

@@ -12,6 +12,7 @@ A self-hosted library manager for **RetroArch on Apple TV**, designed for TrueNA
 - Upload ROMs, BIOS and custom PNG covers from a browser. Supported systems: NES, SNES, Mega Drive / Genesis, PlayStation and DOS.
 - Select individual games, or select/deselect the currently filtered list. Device playlists are generated separately; the NAS keeps the complete collection.
 - Recover missing files when RetroArch is reachable. Uploads are staged, downloaded for SHA-256 verification and then moved to their final destination.
+- Track selected games and device files separately. The recovery panel shows the current game, cover, file, stage, transfer rate and estimated time remaining, with the full queue breakdown always visible.
 - Automatically look up game information and box art after upload, with screenshots and title screens when available. Libretro CRC32 matching takes priority over exact normalized titles; fuzzy matches require a manual choice.
 - View year, genre, developer, publisher, source links and an attributed Wikipedia description when a sufficiently clear match exists. Canonical names are applied to cards and playlists together with matching artwork; language/variant markers remain distinguishable. Existing custom covers are preserved.
 - Create SHA-256-verified TAR backups, download them to an external drive, import them, preview restoration, restore data and delete individual archives.
@@ -47,6 +48,14 @@ docker compose logs --tail=100 retro-library
 Open `http://localhost:30808`, or the configured LAN address. Open RetroArch on Apple TV and upload files through **Добавить файлы**. Use the **На Apple TV** checkbox on each card to control synchronization. Reopen the playlist in RetroArch if it has cached an earlier version.
 
 For PlayStation, select BIN and CUE together: the uploader sends tracks first and checks CUE references. CHD, ISO, PBP and M3U are also supported. RAR/7z must be extracted before uploading. DOS uses `.dosz` or `.zip`. Known `scph5500/5501/5502.bin` images are checked against their expected MD5 values.
+
+## Reading the recovery panel
+
+**Игры на Apple TV** counts selected games whose ROM and required disc files are present. A multi-disc M3U entry counts as one game, including its CUE sheets and tracks. Missing artwork does not reduce this count.
+
+**Файлы на Apple TV** covers the device sync plan. It includes game files, images, BIOS and playlists. Shared files count once. The queue includes the file in progress and pending playlist updates. Conflicts are reported separately and remain protected.
+
+The browser polls `GET /api/progress` once per second while visible. **Передача** measures upload bytes. **Проверка файла** starts a separate percentage for reading the staged file back from Apple TV. A new file counts as present only after verification and the final move. The queue estimate includes both directions and observed per-file overhead. Speed and time are estimates and disappear when progress stalls. Reopen RetroArch after a disconnect. The next scan checks the device again and retries incomplete files from the beginning.
 
 ## Configuration
 

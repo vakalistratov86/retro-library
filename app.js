@@ -38,7 +38,147 @@ function renderBackups(){
   $('restore-progress').textContent=(rp[r.phase]||'')+(r.rollback?' Текущие версии: '+r.rollback:'');
  }
 }
-async function refresh(){try{const r=await fetch('/api/state');if(!r.ok)throw Error('Сервис недоступен');state=await r.json();$('device-ip').textContent=state.target;$('device-status').textContent=state.online?'RetroArch доступен':state.online===false?'Нет связи':'Проверяем';$('device-status').className='pill '+(state.online?'present':'missing');const list=state.inventory;$('stat-games').textContent=state.games.length;$('nav-count').textContent=state.games.length;$('stat-systems').textContent=new Set(state.games.map(g=>g.system)).size+' систем';$('stat-present').textContent=Object.values(state.files).filter(f=>f.state==='present').length+' / '+Object.keys(state.files).length;$('stat-missing').textContent=list.filter(f=>['missing','update'].includes(f.state)).length;$('stat-size').textContent=bytes(state.total_bytes);$('stat-files').textContent=state.total_files+' файлов';$('stat-sync').textContent=state.phase==='syncing'?'Восстановление выполняется…':'Автоматически каждые '+state.interval+' сек.';$('last-check').textContent='Последняя проверка: '+date(state.checked);const conflicts=list.filter(f=>f.state==='conflict').length;const msg=state.phase==='error'?'Ошибка синхронизации: '+state.error:!state.online&&state.online!==null?'Apple TV недоступен. Откройте RetroArch — сервис повторит проверку автоматически.':conflicts?conflicts+' файлов отличаются. Они сохранены без перезаписи; подробности в разделе «BIOS и файлы».':'';$('connection-banner').textContent=msg;$('connection-banner').hidden=!msg;if(!$('upload-system').options.length){$('upload-system').innerHTML=state.systems.map(s=>'<option>'+escapeHTML(s)+'</option>').join('');$('system-tabs').innerHTML='<button data-system="" class="selected">Все системы</button>'+state.systems.map(s=>'<button data-system="'+escapeHTML(s)+'">'+escapeHTML(s)+'</button>').join('');$('system-tabs').onclick=e=>{if(e.target.tagName!=='BUTTON')return;selectedSystem=e.target.dataset.system;[...$('system-tabs').children].forEach(b=>b.classList.toggle('selected',b===e.target));renderGames()}}renderView()}catch(e){$('connection-banner').hidden=false;$('connection-banner').textContent='Не удалось связаться с сервисом NAS. '+e.message}}
+const plural=new Intl.PluralRules('ru');
+function quantity(n,one,few,many){
+ return n+' '+({one,few}[plural.select(n)]||many);
+}
+const fileCount=n=>quantity(n,'файл','файла','файлов');
+const gameCount=n=>quantity(n,'игра','игры','игр');
+function duration(seconds){
+ const t=Math.max(1,Math.ceil(seconds)),h=Math.floor(t/3600),m=Math.floor(t/60)%60,s=t%60;
+ return '≈ '+[h?h+' ч':'',m?m+' мин':'',s&&!h?s+' с':''].filter(Boolean).join(' ');
+}
+function setMeter(key,done,total){
+ const pct=total?(done>=total?100:Math.min(99,Math.round(done*100/total))):null;
+ const bar=$(key+'-bar');
+ bar.style.width=(total?Math.min(100,done*100/total):0)+'%';
+ if(pct===null)bar.removeAttribute('aria-valuenow');
+ else bar.setAttribute('aria-valuenow',pct);
+ const label=pct===null?'—':pct+'%';
+ if(key==='current'){$('percent').textContent=label;return}
+ $(key+'-pct').textContent=label;
+ const denom=document.createElement('em');
+ denom.textContent='/ '+(total??'—');
+ $(key+'-count').replaceChildren((done??'—')+' ',denom);
+}
+const categories={downloads:'Файлы игр',thumbnails:'Изображения',system:'BIOS',playlists:'Плейлисты'};
+function renderProgress({phase,online,error,checked,progress:p}){
+ const cur=p?.current, offline=phase==='waiting', failed=phase==='error', scanning=['starting','scanning'].includes(phase);
+ const pending=p?Object.values(p.queue).reduce((a,b)=>a+b,0):null;
+ const incomplete=p&&(p.conflicts||pending||p.games<p.games_total);
+ const step=offline||failed?'offline':scanning?'scanning':phase==='syncing'?cur?.stage||'prepare':incomplete?'blocked':'done';
+ const active=phase==='syncing'&&cur;
+ $('device-status').textContent=online?'RetroArch доступен':online===false?'Нет связи':'Проверяем';
+ $('device-status').className='pill '+(online?'present':'missing');
+ $('last-check').textContent='Последняя проверка: '+date(checked);
+ let msg='';
+ if(failed)msg='Ошибка синхронизации: '+error;
+ else if(offline)msg='Откройте RetroArch на Apple TV. Сервис повторит проверку автоматически.';
+ else if(p?.conflicts)msg='Файлов с отличиями: '+p.conflicts+'. Они сохранены без перезаписи. Подробнее в разделе «BIOS и файлы».';
+ else if(step==='blocked')msg='Остались недоступные файлы. Проверьте комплектность дисков и дорожек на NAS.';
+ $('connection-banner').textContent=msg;
+ $('connection-banner').hidden=!msg;
+ setMeter('games',p?.games,p?.games_total);
+ setMeter('files',p?.files,p?.files_total);
+ for(const key of Object.keys(categories))$('queue-'+key).textContent=p?.queue[key]??'—';
+ $('queue-sub').textContent=pending===null?'Состав очереди':pending?'В очереди '+fileCount(pending):'Очередь пуста';
+ $('transfer').dataset.step=step;
+ $('heading').textContent=({offline:'Восстановление приостановлено',scanning:'Проверяем Apple TV',
+  blocked:'Восстановление не завершено',done:p?.files_total?'Восстановление завершено':'Нет файлов для восстановления'})[step]||'Восстановление на Apple TV';
+ const eta=$('queue-eta');
+ if(step==='done')eta.textContent=gameCount(p.games)+' и '+fileCount(p.files)+' на Apple TV';
+ else if(offline)eta.textContent=p?'Данные последней успешной сверки':'Ожидаем подключения';
+ else if(failed||step==='blocked')eta.textContent='Интервал проверки · '+state.interval+' с';
+ else if(scanning)eta.textContent='Сверяем файлы';
+ else if(cur?.stalled)eta.textContent='Ожидаем ответ Apple TV';
+ else if(cur?.queue_eta!=null){
+  const time=document.createElement('strong');
+  time.textContent=duration(cur.queue_eta);
+  eta.replaceChildren('До завершения ',time);
+ }else eta.textContent='Оцениваем время…';
+ const show=cur&&!scanning;
+ document.querySelector('.transfer-main').hidden=!show;
+ if(show){
+  const game=state.games.find(g=>g.path===cur.game),kind=cur.path.split('/')[0];
+  const verify=cur.stage==='verify',waiting=cur.stalled||!active;
+  $('current-game').textContent=game?.label||categories[kind];
+  $('current-system').textContent=game?.system||'';
+  $('current-system').hidden=!game;
+  const img=$('current-cover');
+  img.hidden=!game?.cover;
+  if(game?.cover){
+   const url='/cover/'+encodeURIComponent(game.cover);
+   if(img.getAttribute('src')!==url)img.src=url;
+  }
+  $('file-name').textContent=cur.path.split('/').pop();
+  $('phase').textContent=!active?'Пауза':cur.stalled?'Ожидание':verify?'Проверка файла':cur.stage==='prepare'?'Подготовка':'Передача';
+  setMeter('current',cur.done,cur.size);
+  $('volume').textContent=(verify?'Проверено ':'')+bytes(cur.done)+' из '+bytes(cur.size);
+  $('speed').textContent=waiting?'—':cur.speed?bytes(cur.speed)+'/с':'Измеряем скорость…';
+  $('file-eta').textContent=waiting?'':cur.done===cur.size?'Ожидаем подтверждение':
+   cur.eta!=null?(verify?'До конца проверки ':'До конца передачи ')+duration(cur.eta):'';
+ }
+ for(const input of document.querySelectorAll('.game-select')){
+  const card=input.closest('.game'),badge=card.querySelector('.game-bottom .pill');
+  const current=show&&cur.game===input.dataset.path&&input.checked;
+  card.classList.toggle('active-game',Boolean(current));
+  if(current){
+   badge.className='pill transferring';
+   badge.textContent=$('phase').textContent+' · '+$('percent').textContent;
+  }else if(badge.classList.contains('transferring')){
+   const game=state.games.find(g=>g.path===input.dataset.path);
+   if(game)badge.outerHTML=pill(gameState(game));
+  }
+ }
+}
+let progressRequest=false,revision=0;
+function serviceError(e){
+ $('connection-banner').hidden=false;
+ $('connection-banner').textContent='Не удалось связаться с сервисом NAS. '+e.message;
+ $('speed').textContent='—';
+ $('queue-eta').textContent='Нет связи с NAS';
+ $('file-eta').textContent='';
+}
+async function pollProgress(){
+ if(!state||progressRequest||document.hidden)return;
+ const before=revision;
+ progressRequest=true;
+ try{
+  const response=await fetch('/api/progress',{signal:AbortSignal.timeout(4500)});
+  if(!response.ok)throw Error('Сервис недоступен');
+  const data=await response.json();
+  if(before===revision){
+   Object.assign(state,data);
+   renderProgress(data);
+  }
+ }catch(e){if(before===revision)serviceError(e)}
+ finally{progressRequest=false}
+}
+async function refresh(){
+ try{
+  const response=await fetch('/api/state');
+  if(!response.ok)throw Error('Сервис недоступен');
+  state=await response.json();
+  revision++;
+  $('device-ip').textContent=state.target;
+  $('stat-games').textContent=$('nav-count').textContent=state.games.length;
+  $('stat-systems').textContent=quantity(new Set(state.games.map(g=>g.system)).size,'система','системы','систем');
+  $('stat-size').textContent=bytes(state.total_bytes);
+  $('stat-files').textContent=fileCount(state.total_files)+' на NAS';
+  if(!$('upload-system').options.length){
+   $('upload-system').innerHTML=state.systems.map(s=>'<option>'+escapeHTML(s)+'</option>').join('');
+   $('system-tabs').innerHTML='<button data-system="" class="selected">Все системы</button>'+state.systems.map(s=>'<button data-system="'+escapeHTML(s)+'">'+escapeHTML(s)+'</button>').join('');
+   $('system-tabs').onclick=e=>{
+    if(e.target.tagName!=='BUTTON')return;
+    selectedSystem=e.target.dataset.system;
+    [...$('system-tabs').children].forEach(b=>b.classList.toggle('selected',b===e.target));
+    renderGames();
+   };
+  }
+  renderView();
+  renderProgress(state);
+ }catch(e){serviceError(e)}
+}
 document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>showView(b.dataset.view));$('search').oninput=renderGames;$('file-filter').onchange=renderFiles;
 $('sync').onclick=async()=>{try{await post('/api/sync');toast('Проверка Apple TV запущена');setTimeout(refresh,1200)}catch(e){toast(e.message)}};
 $('add').onclick=()=>{$('upload-dialog').showModal()};
@@ -61,4 +201,4 @@ $('backup-import').onchange=async e=>{
   $('import-progress').textContent='Архив загружен и проверен';await refresh();$('restore-saves').checked=false;$('restore-dialog').showModal();renderBackups();
  }catch(err){$('import-progress').textContent=err.message;toast(err.message)}finally{$('backup-import').disabled=false;e.target.value=''}
 };
-refresh();setInterval(refresh,5000);
+refresh();setInterval(refresh,5000);setInterval(pollProgress,1000);

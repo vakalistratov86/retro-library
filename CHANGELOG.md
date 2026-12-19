@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 — 2026-12-19
+
+- Show separate progress bars for selected games and planned files on Apple TV. Resolve nested disc dependencies for game readiness and playlist publication.
+- Display the active game, cover, filename, stage percentage, measured throughput and time estimates. Keep the four queue categories visible during transfer, verification, interruptions and completion.
+- Add a lightweight read-only `/api/progress` endpoint. Report upload and SHA-256 read-back separately, suppress stale rates and keep failed files pending.
+- Add integration tests for streamed WebDAV requests, failed verification, interrupted uploads and progress polling during an active transfer. Update Docker and TrueNAS examples.
+
 ## 1.1.2 — 2026-11-21
 
 - Resolve missing facts independently of Wikipedia descriptions using exact Wikidata titles/aliases and platform evidence. Ambiguous matches remain unselected.
