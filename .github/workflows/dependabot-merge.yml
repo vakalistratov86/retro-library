@@ -1,0 +1,100 @@
+name: Merge verified Dependabot actions
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: ['dependabot/github_actions/**']
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+      checks: read
+      statuses: read
+      actions: read
+    steps:
+      # Use only the default branch workflow. Never check out PR code or read its artifacts.
+      - name: Validate the diff and merge the tested commit
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          import json, os, re, subprocess, time
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          branch = os.environ['BRANCH']
+          sha = os.environ['TESTED_SHA']
+
+          def gh(*args):
+              return json.loads(subprocess.check_output(['gh', *args]))
+
+          def skip(reason):
+              print('No automatic merge:', reason)
+              raise SystemExit(0)
+
+          # A workflow_run payload can have an empty pull_requests array.
+          prs = gh('pr', 'list', '--repo', repo, '--state', 'open', '--base', 'main',
+                   '--head', branch, '--json', 'number,headRefOid,isCrossRepository')
+          candidates = [p for p in prs if not p['isCrossRepository'] and p['headRefOid'] == sha]
+          if len(candidates) != 1:
+              skip('no unique open PR for this commit')
+          number = str(candidates[0]['number'])
+          endpoint = f'repos/{repo}/pulls/{number}'
+          pr = gh('api', endpoint)
+          if (pr['user']['login'] != 'dependabot[bot]' or pr['draft'] or pr['state'] != 'open'
+                  or pr['head']['repo']['full_name'] != repo or pr['head']['ref'] != branch
+                  or pr['head']['sha'] != sha or pr['base']['ref'] != 'main' or pr['changed_files'] != 1):
+              skip('author, branch or scope mismatch')
+
+          files = gh('api', endpoint + '/files')
+          if len(files) != 1 or files[0]['filename'] != '.github/workflows/ci.yml' or files[0]['status'] != 'modified':
+              skip('unexpected file')
+          diff = files[0]
+          pin = re.compile(r'      - uses: actions/(checkout|setup-python|setup-node)@[0-9a-f]{40} # v[0-9]+(?:\.[0-9]+){0,2}')
+          changes = {'-': [], '+': []}
+          for line in diff.get('patch', '').splitlines():
+              if line.startswith(('+', '-')):
+                  match = pin.fullmatch(line[1:])
+                  if not match:
+                      skip('change outside allowed action pins')
+                  changes[line[0]].append(match[1])
+          if (not changes['+'] or changes['+'] != changes['-']
+                  or len(changes['+']) != diff['additions'] or len(changes['-']) != diff['deletions']):
+              skip('incomplete diff or changed action list')
+
+          required = {'tests (3.12)', 'tests (3.13)', 'container'}
+          fields = 'headRefOid,baseRefName,state,isDraft,mergeStateStatus,reviewDecision,latestReviews,statusCheckRollup'
+          for attempt in range(12):
+              info = gh('pr', 'view', number, '--repo', repo, '--json', fields)
+              if (info['headRefOid'] != sha or info['baseRefName'] != 'main'
+                      or info['state'] != 'OPEN' or info['isDraft']):
+                  skip('PR changed after CI')
+              if (info['reviewDecision'] in ('CHANGES_REQUESTED', 'REVIEW_REQUIRED')
+                      or any(r['state'] == 'CHANGES_REQUESTED' for r in info['latestReviews'])):
+                  skip('review required')
+              checks = info['statusCheckRollup']
+              passed = {c['name'] for c in checks if c.get('workflowName') == 'CI' and c.get('conclusion') == 'SUCCESS'}
+              if (info['mergeStateStatus'] == 'CLEAN' and required <= passed
+                      and all(c.get('conclusion', c.get('state')) == 'SUCCESS' for c in checks)):
+                  break
+              time.sleep(5)
+          else:
+              skip('checks or merge eligibility incomplete')
+
+          result = gh('api', '--method', 'PUT', endpoint + '/merge', '-f', 'sha=' + sha, '-f', 'merge_method=merge')
+          if not result['merged']:
+              raise SystemExit('GitHub did not merge the PR')
+          print('Merged PR #' + number, result['sha'])

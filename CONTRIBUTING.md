@@ -15,3 +15,15 @@ Do not attach ROMs, BIOS, saves, artwork packs, private configuration or credent
 Use synthetic fixtures. Preserve existing file-protection and backup semantics.
 Avoid adding dependencies without a clear need. Contributions are under the MIT
 license; third-party material must retain its own applicable license/attribution.
+
+## Dependabot updates
+
+Dependabot groups weekly updates for `actions/checkout`, `actions/setup-python` and
+`actions/setup-node`. The [merge workflow](.github/workflows/dependabot-merge.yml)
+accepts only same-repository Dependabot PRs targeting `main` that update pinned
+revisions of these actions in `.github/workflows/ci.yml`. This includes major versions.
+Both Python jobs, the container job and every other reported check must succeed
+on the tested commit. Keep the required job names in sync with CI.
+
+Drafts, conflicts, requested changes, Docker and pip updates stay manual.
+Disable **Merge verified Dependabot actions** in GitHub Actions to pause automation.
