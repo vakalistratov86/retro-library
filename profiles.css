@@ -82,3 +82,19 @@
  #profiles-view #list{max-height:250px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
 }
 @media(max-width:760px){#profiles-view #list{max-height:215px}.nav[data-view=profiles]{padding-inline:6px}}
+#profiles-view .theme-picker{display:flex;align-items:center;gap:22px;padding:20px 26px;margin:0 0 24px;flex-wrap:wrap}
+.theme-info{flex:1;min-width:170px}.theme-picker h2{font-size:18px;margin:0}
+.theme-info p,.theme-options small{display:block;color:var(--muted);font-size:13px;font-weight:400;margin:6px 0 0}
+.theme-options{display:flex;gap:12px;flex:2}
+.theme-options button{background:white;border:1px solid var(--line);border-radius:9px;padding:9px;display:flex;align-items:center;gap:13px;color:inherit;text-align:left;font-size:15px;font-weight:600;flex:1;min-width:209px}
+.theme-options button[aria-pressed=true]{border-color:var(--blue);background:#f2f6ff;box-shadow:0 0 0 1px var(--blue);color:#284fdb}
+.theme-options button:hover{border-color:var(--blue)}
+.theme-options img,.theme-art{width:88px;height:53px;object-fit:cover;flex-shrink:0;border-radius:5px}
+.theme-art{position:relative;overflow:hidden;background:linear-gradient(145deg,#101e72,#2468e9 59%,#10339e)}
+.theme-art:before,.theme-art:after{content:"";position:absolute;inset:30% -24% -95%;border-radius:50%;border:1px solid #ffffff50;transform:rotate(15deg);box-shadow:0 0 12px #ffffff42}
+.theme-art:after{inset:55% -27% -80%;transform:rotate(-12deg)}
+@media(max-width:1250px){#profiles-view .theme-picker{gap:16px;padding:18px}.theme-options img,.theme-art{width:65px;height:43px}.theme-options button{min-width:174px;gap:8px}.theme-options small{font-size:12px}}
+@media(max-width:1100px){.theme-options{order:3;flex:1 0 100%}}
+@media(max-width:620px){.theme-options{flex-wrap:wrap}.theme-options button{min-width:100%}#theme-send{order:4;width:100%}#profiles-view .theme-picker{margin-bottom:16px}}
+
+.theme-art.night{background:linear-gradient(#121334 20%,#44347c 65%,#fb8b86 92%,#171630 92%)}.theme-art.night:before,.theme-art.night:after{display:none}.theme-art.night img{display:block;width:100%;height:100%}

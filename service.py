@@ -22,6 +22,7 @@ import uuid
 import sys
 from recovery import Recovery
 import profiles
+import themes
 
 metadata_manager = None
 recovery = None
@@ -385,6 +386,7 @@ def scan_once():
         with lock:
             atomic_json(STATE / 'acknowledged.json', acknowledged)
             status.update(phase='idle', current=None, checked=now(), last_success=now())
+        themes.run_pending(sys.modules[__name__], dav)
     except Exception as exc:
         with lock:
             status.update(online=connected, phase='error' if connected else 'waiting', current=None, error=str(exc), checked=now())
@@ -790,6 +792,7 @@ def state_snapshot():
     # Reading the progress object is intentionally independent of the library lock:
     # archive creation and large uploads must not block the UI.
     snap = json.loads(json.dumps(status))
+    snap['themeQueued'] = bool(themes.pending(sys.modules[__name__]))
     files = inventory()
     snap.update(csrf=csrf, target=TARGET, interval=INTERVAL, systems=list(SYSTEMS), games=catalog(), total_bytes=sum(files.values()), total_files=len(files), destinations=backup_destinations(), backups=read_json(STATE / 'backups.json', []), capture=read_json(STATE / 'capture-latest.json', None))
     snap['inventory'] = [{'path': p, 'size': size, **snap['files'].get(p, {'state': 'unknown'})} for p, size in files.items()]
@@ -841,7 +844,10 @@ class Handler(BaseHTTPRequestHandler):
             elif parsed.path == '/api/progress':
                 self.json(progress_snapshot())
             elif parsed.path == '/health':
-                self.json({'ok': True, 'version': '1.3.0'})
+                self.json({'ok': True, 'version': '1.4.0'})
+            elif parsed.path == '/night-air.png':
+                with themes.package(sys.modules[__name__]) as pack:
+                    self.send_bytes(200, pack.read('preview.png'), 'image/png')
             elif parsed.path == '/api/backup/download':
                 name = parse_qs(parsed.query).get('name', [''])[0]
                 self.send_file(backup_path(name), True)

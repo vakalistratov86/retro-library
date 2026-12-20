@@ -272,6 +272,7 @@ def version(item):
 
 
 def report(s, selected=None):
+    import themes
     records_list = records(s)
     cache = s.read_json(s.STATE / 'profile-device.json', {})
     current = decode(cache['files']) if cache else {}
@@ -288,7 +289,11 @@ def report(s, selected=None):
     active = next((p for p in matches if p['id'] == cache.get('active')), None)
     if not active:
         active = next((p for p in matches if p['kind'] != 'preset' or p['system'] == 'all'), None)
+    baseline = themes.baseline(records_list)
     return dict(profiles=result, selected=selected, checked=cache.get('checked'),
+                theme=themes.active(current), themeBase=baseline and baseline['id'],
+                themePreview=(s.STATE / themes.PACK).is_file(),
+                themeQueued=bool(themes.pending(s)),
                 active=active and active['id'], undo=cache.get('undo'),
                 revision=fingerprint(current) if current else None)
 
@@ -329,6 +334,7 @@ def apply(s, dav, record, current):
 
 
 def handle(s, op, body):
+    import themes
     if not s.backup_lock.acquire(blocking=False):
         raise ValueError('Дождитесь завершения операции с профилями или архивом')
     try:
@@ -344,13 +350,24 @@ def handle(s, op, body):
                 raise ValueError('Введите название и проверьте длину описания')
             if any(p['name'].casefold() == name.casefold() and (op != 'edit' or p != item) for p in items):
                 raise ValueError('Такое название уже есть')
+        if op == 'theme-queue':
+            themes.queue(s, body)
+            return report(s)
+        if op == 'theme-cancel':
+            (s.STATE / 'theme-request.json').unlink(missing_ok=True)
+            s.event('Отменена отложенная установка темы')
+            return report(s)
+        if op == 'theme' and themes.pending(s):
+            raise ValueError('Сначала отмените отложенную установку темы.')
+        if op == 'delete' and item == themes.baseline(items):
+            raise ValueError('Этот снимок нужен для возврата к исходному оформлению.')
         if op == 'delete':
             (s.STATE / 'profiles' / (ident + '.json')).unlink()
             s.event('Удалён профиль с NAS: ' + item['name'])
             ident = None
         elif op == 'edit':
             save(s, dict(item, name=name, desc=desc))
-        elif op in ('refresh', 'send', 'save'):
+        elif op in ('refresh', 'send', 'save', 'theme'):
             if not s.sync_lock.acquire(blocking=False):
                 raise ValueError('Идёт проверка или передача игр. Повторите после её завершения.')
             try:
@@ -358,6 +375,11 @@ def handle(s, op, body):
                 current = read_device(s, dav)
                 cache = s.read_json(s.STATE / 'profile-device.json', {})
                 cache_device(s, current, cache.get('active'), cache.get('undo'))
+                if op == 'theme':
+                    if body.get('revision') != fingerprint(current):
+                        raise ValueError('Настройки изменились. Обновите список.')
+                    count = themes.apply(s, dav, current, body.get('theme'), items, cache)
+                    return dict(report(s), verifiedAssets=count)
                 if op == 'save':
                     ident = snapshot(s, current, name, desc)['id']
                     cache_device(s, current, ident, cache.get('undo'))

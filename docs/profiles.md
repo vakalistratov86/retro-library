@@ -1,5 +1,15 @@
 # RetroArch profiles for Apple TV
 
+## Night Air
+
+Choose **Конфигурации → Тема меню → Ночной эфир**. The first use downloads a SHA-256 pinned [theme package](https://github.com/vakalistratov86/retroarch-themes/releases/tag/v1.0.0) from GitHub. For an offline NAS place the unchanged `night-air-1.0.0.zip` in the state directory. No library content is sent to GitHub.
+
+The switch targets the default tvOS asset directory and uses the XMB Custom icon slot. An existing custom set or conflicting files will stop installation. Private thumbnails for selected games use the playlists' right-hand box art slot. Automatic thumbnail downloads are disabled while the private directory is selected. Use **Проверить файлы темы** to regenerate artwork after adding games or clearing the tvOS cache. A full profile snapshot may also switch the theme.
+
+If offline, **При подключении** queues one attempt using the last saved appearance. Cancel before the transfer starts with **Отменить установку**. Close any running game and keep RetroArch open in the main menu. Check **Журнал**, then restart RetroArch. If the device or appearance changed, refresh and apply again manually.
+
+**Исходная → Вернуть исходную** restores only the affected keys from the protected rollback snapshot. It leaves artwork on disk for reuse.
+
 Open **Конфигурации** with RetroArch running in the foreground. Close the game and save any in-memory changes in RetroArch first. The web server can only read settings that RetroArch has written to disk.
 
 ## Save, compare and send

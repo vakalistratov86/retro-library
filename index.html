@@ -44,6 +44,15 @@
   <div class="metric"><small>Последняя проверка</small><strong id="time"></strong></div>
   <button class="secondary" id="refresh"><i data-icon="sync"></i>Обновить</button>
 </section>
+<section class="panel theme-picker" aria-labelledby="theme-heading">
+  <div class="theme-info"><h2 id="theme-heading">Тема меню</h2><p id="theme-status">Проверяем оформление XMB…</p></div>
+  <div class="theme-options" role="group" aria-label="Оформление RetroArch">
+    <button data-theme="original" aria-pressed="false"><span class="theme-art stock"></span><span>Исходная<small>Ваши настройки</small></span></button>
+    <button data-theme="night-air" aria-pressed="true"><span class="theme-art night"><img hidden id="theme-preview" alt=""></span><span>Ночной эфир<small>8 бит · 5 систем</small></span></button>
+  </div>
+  <button class="primary" id="theme-send" disabled>Применить тему</button>
+</section>
+
 <div class="layout">
   <section class="panel profiles">
     <div class="row list-title"><h2>Профили на NAS</h2><span id="count" class="num"></span></div>

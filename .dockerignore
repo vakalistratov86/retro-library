@@ -2,6 +2,7 @@
 !requirements.txt
 !service.py
 !profiles.py
+!themes.py
 !profiles.js
 !profiles.css
 !recovery.py

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0 — 2026-12-20
+
+- Choose Night Air or restore the original appearance under Конфигурации. Store a rollback profile before writing the menu configuration.
+- Verify the pinned artwork package, render private TV thumbnails on the NAS and check transferred files before enabling XMB. Custom files with conflicting content are preserved.
+- Queue or cancel a one-time installation when the Apple TV is offline. The request stops if the device target or menu settings have changed.
+
 ## 1.3.0 — 2026-12-20
 
 - Add a RetroArch configuration screen with named snapshots, file lists, setting comparisons and verified transfers. Save the previous configuration before sending and reject stale comparisons.

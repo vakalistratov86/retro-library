@@ -8,7 +8,7 @@ const states={present:'На Apple TV',missing:'В очереди',update:'Обн
 const pill=s=>'<span class="pill '+escapeHTML(s)+'">'+(states[s]||'Не проверено')+'</span>';
 function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').hidden=true,6500)}
 async function post(url,data={}){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':state.csrf},body:JSON.stringify(data)});const body=await r.json();if(!r.ok)throw Error(body.error||'Ошибка запроса');return body}
-function showView(view){selectedView=view;document.querySelectorAll('.view').forEach(e=>e.hidden=e.id!==view+'-view');document.querySelectorAll('.nav').forEach(e=>e.classList.toggle('active',e.dataset.view===view));const info={profiles:['Конфигурации RetroArch','Сохраняйте настройки на NAS и переключайте профили на Apple TV.'],library:['Библиотека','Все ваши игры. Всегда под рукой.'],bios:['BIOS и файлы','Полный состав библиотеки и состояние Apple TV.'],backup:['Резервные копии','Сохраните коллекцию на отдельный носитель.'],activity:['Журнал','Добавление файлов, восстановление и резервные копии.']}[view];$('page-title').textContent=info[0];$('page-subtitle').textContent=info[1];
+function showView(view){selectedView=view;document.querySelectorAll('.view').forEach(e=>e.hidden=e.id!==view+'-view');document.querySelectorAll('.nav').forEach(e=>e.classList.toggle('active',e.dataset.view===view));const info={profiles:['Конфигурации RetroArch','Настройте оформление меню и выберите профиль для Apple TV.'],library:['Библиотека','Все ваши игры. Всегда под рукой.'],bios:['BIOS и файлы','Полный состав библиотеки и состояние Apple TV.'],backup:['Резервные копии','Сохраните коллекцию на отдельный носитель.'],activity:['Журнал','Добавление файлов, восстановление и резервные копии.']}[view];$('page-title').textContent=info[0];$('page-subtitle').textContent=info[1];
  const config=view==='profiles';
  document.querySelectorAll('header .header-actions,.stats,#transfer').forEach(el=>el.hidden=config);
  $('save').hidden=!config;
@@ -166,6 +166,7 @@ async function refresh(){
   const firstLoad=!state;
   state=await response.json();
   if(firstLoad&&selectedView==="profiles")profileUI.open();
+  else if(selectedView==="profiles")profileUI.checkQueue(state.themeQueued);
   revision++;
   $('device-ip').textContent=state.target;
   $('stat-games').textContent=$('nav-count').textContent=state.games.length;

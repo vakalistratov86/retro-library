@@ -7,6 +7,8 @@ A self-hosted library manager for **RetroArch on Apple TV**, designed for TrueNA
 
 **[Русская инструкция](docs/README.ru.md)** · [TrueNAS installation](docs/truenas.md) · [Backup and recovery](docs/backup-recovery.md) · [Security](SECURITY.md)
 
+**XMB themes** — [Night Air](https://github.com/vakalistratov86/retroarch-themes) adds pixel icons, console-specific city wallpapers, a Cyrillic font and locally generated CRT thumbnails. See [setup and rollback](docs/profiles.md#night-air).
+
 ## Features
 
 - Save multiple RetroArch configurations, compare settings, send a profile and return to the previous configuration. [Six Apple TV 4K presets](docs/profiles.md) cover the five supported systems individually and together.
