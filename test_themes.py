@@ -284,3 +284,31 @@ class ThemeTests(unittest.TestCase):
                 self.assertEqual(values, [None]*3)
             else:
                 self.assertEqual(values[-1], 'fitted-label-v1')
+
+    def test_platform_art_is_available_offline(self):
+        sheet = (s.APP / 'platforms.css').read_text('utf-8')
+        self.assertEqual(len(themes.PLATFORM_ICONS), 107)
+        self.assertEqual(len(themes.SHELLS), 5)
+        for db in catalog.DEFAULTS['platforms']:
+            self.assertIn(f'data-platform="{db}"', sheet)
+        for db, *_ in s.SYSTEMS.values():
+            self.assertIn(db, themes.SHELLS)
+        self.assertIn('png/Nintendo - Game Boy Advance.png', themes.PLATFORM_ICONS)
+        self.assertIn('png/Sega - Dreamcast.png', themes.PLATFORM_ICONS)
+        self.assertIn('png/Sony - PlayStation Portable.png', themes.PLATFORM_ICONS)
+
+    def test_new_platform_without_shell_preserves_its_art(self):
+        info = ('Nintendo - Game Boy', 'gambatte', 'Game Boy', {'.gb'})
+        row = dict(system='GB', label='sample', selected=True)
+        with patch.dict(s.SYSTEMS, {'GB': info}):
+            path = themes.picture_paths(s, info[0], 'sample.png')[-1]
+            path.parent.mkdir(parents=True)
+            Image.new('RGB', (160, 144), 'navy').save(path)
+            images = list(themes.images(s, None, 'test', [row], catalog.BUILTIN[0]))
+            self.assertEqual(len(images), 3)
+            self.assertIn('/Nintendo - Game Boy/', images[0][0])
+
+    def test_english_catalog_localizes_only_known_ids(self):
+        self.assertEqual(catalog.BUILTIN[0]['name'], 'Ночной эфир')
+        item = dict(id='test', name='Forest', style='Nature')
+        self.assertEqual(catalog.localized(item), item)

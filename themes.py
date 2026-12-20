@@ -19,6 +19,10 @@ BASE = 'downloads/RetroLibrary/night-air-v1'
 ROOT = '~/Library/Caches/RetroArch/'
 ART = ROOT + BASE + '/'
 ICONS = 'assets/xmb/custom/png'
+# Shell templates are independent of the much larger XMB playlist icon registry.
+SHELLS = {name for name in catalog.DEFAULTS['platforms']
+          if name + '-content.png' in catalog.DEFAULTS['legacy']}
+PLATFORM_ICONS = {'png/' + name + '.png' for name in catalog.DEFAULTS['platforms']}
 SETTINGS = dict(menu_driver='xmb', xmb_theme='6', xmb_font=ART + 'font.ttf',
                 menu_shader_pipeline='0', xmb_menu_color_theme='10',
                 menu_wallpaper=ART + 'wallpapers/Nintendo - Nintendo Entertainment System.png',
@@ -160,22 +164,26 @@ def package(s, row, download=False):
     try:
         expected = {'font.ttf', 'OFL.txt', 'labels.json', 'menu.png', 'playlist.png'}
         expected.update('png/' + name for name in catalog.DEFAULTS['legacy'])
-        expected.update('shells/' + db + '.png' for db, *_ in s.SYSTEMS.values())
-        if set(pack.namelist()) != expected or len(pack.namelist()) != len(expected):
+        expected.update('shells/' + db + '.png' for db in SHELLS)
+        expanded = expected | PLATFORM_ICONS | {'ATTRIBUTION.txt'}
+        names = pack.namelist()
+        if set(names) not in (expected, expanded) or len(names) != len(set(names)):
             raise ValueError('Неполный комплект ресурсов темы')
         if sum(m.file_size for m in pack.infolist()) > 32 * 1024**2:
             raise ValueError('Слишком большой пакет')
         if pack.testzip() or pack.read('font.ttf')[:4] != b'\x00\x01\x00\x00':
             raise ValueError('Повреждён пакет темы')
         ImageFont.truetype(io.BytesIO(pack.read('font.ttf')), 28)
-        for name in expected:
+        for name in names:
             if name.endswith('.png'):
                 with Image.open(io.BytesIO(pack.read(name)), formats=['PNG']) as img:
                     if img.width > 3840 or img.height > 2160 or img.is_animated:
                         raise ValueError('Недопустимый размер изображения темы')
                     img.load()
         labels = json.loads(pack.read('labels.json'))
-        for db, *_ in s.SYSTEMS.values():
+        if set(labels) != SHELLS:
+            raise ValueError('Неверный список шаблонов')
+        for db in SHELLS:
             with Image.open(io.BytesIO(pack.read('shells/' + db + '.png'))) as img:
                 x, y, w, h = labels[db]
                 if (not all(type(v) is int for v in (x, y, w, h)) or min(x, y) < 0
@@ -371,7 +379,13 @@ def carousel(shell, frames, key, page):
 
 def images(s, pack, root, games, row):
     for game, system, name, path in artwork(s, games):
-        shell = thumbnail(pack, game, system, path, row['id'])
+        if system in SHELLS:
+            shell = thumbnail(pack, game, system, path, row['id'])
+        else:
+            # Newly registered systems can use their native cover until a shell is designed.
+            shell = read_frame(path) if path else None
+            if shell is None:
+                continue
         frames = [read_frame(p) for p in picture_paths(s, system, name)]
         for page, kind in enumerate(('Named_Boxarts', 'Named_Snaps', 'Named_Titles')):
             output = io.BytesIO()
@@ -387,8 +401,11 @@ def resources(s, row, games, root):
         for db, *_ in s.SYSTEMS.values():
             yield root + '/wallpapers/' + db + '.png', playlist
         yield from images(s, pack, root, games, row)
-        for name in catalog.DEFAULTS['legacy']:
-            yield ICONS + '/' + name, pack.read('png/' + name)
+        if 'ATTRIBUTION.txt' in pack.namelist():
+            yield root + '/ATTRIBUTION.txt', pack.read('ATTRIBUTION.txt')
+        for path in sorted(pack.namelist()):
+            if path.startswith('png/'):
+                yield ICONS + '/' + path[4:], pack.read(path)
 
 
 def install(s, dav, files):

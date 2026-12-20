@@ -802,6 +802,7 @@ def state_snapshot():
     snap['themeQueued'] = bool(themes.pending(sys.modules[__name__]))
     files = inventory()
     snap.update(csrf=csrf, target=TARGET, interval=INTERVAL, systems=list(SYSTEMS), games=catalog(), total_bytes=sum(files.values()), total_files=len(files), destinations=backup_destinations(), backups=read_json(STATE / 'backups.json', []), capture=read_json(STATE / 'capture-latest.json', None))
+    snap['platforms'] = {key: db for key, (db, *_) in SYSTEMS.items()}
     snap['inventory'] = [{'path': p, 'size': size, **snap['files'].get(p, {'state': 'unknown'})} for p, size in files.items()]
     snap['bios'] = [{'path': p, 'size': size, 'md5': digest(ROOT / p, 'md5'), 'known_good': digest(ROOT / p, 'md5') == BIOS_MD5.get(Path(p).name.lower()) if Path(p).name.lower() in BIOS_MD5 else None} for p, size in files.items() if p.startswith('system/')]
     snap['metadata_queue'] = metadata_manager.queue.qsize() if metadata_manager else 0
@@ -851,7 +852,7 @@ class Handler(BaseHTTPRequestHandler):
             elif parsed.path == '/api/progress':
                 self.json(progress_snapshot())
             elif parsed.path == '/health':
-                self.json({'ok': True, 'version': '1.6.4'})
+                self.json({'ok': True, 'version': '1.7.1'})
             elif parsed.path == '/api/themes':
                 self.json(theme_catalog.public(sys.modules[__name__]))
             elif parsed.path.startswith('/theme-preview/'):
@@ -866,7 +867,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not rel.startswith('thumbnails/') or not rel.endswith('.png'):
                     raise ValueError('Недопустимый путь')
                 self.send_file(safe_path(ROOT, rel))
-            elif parsed.path in ('/', '/app.js', '/library.js', '/style.css', '/profiles.js', '/profiles.css', '/gallery.js', '/gallery.css'):
+            elif parsed.path in ('/', '/app.js', '/library.js', '/style.css', '/platforms.css', '/profiles.js', '/profiles.css', '/gallery.js', '/gallery.css'):
                 p = APP / ('index.html' if parsed.path == '/' else parsed.path[1:])
                 self.send_bytes(200, p.read_bytes(), mimetypes.guess_type(p.name)[0] + '; charset=utf-8')
             else:

@@ -6,7 +6,7 @@ Open **Конфигурации → Каталог тем**. Search by name, fil
 
 The NAS checks [catalog.json](https://github.com/vakalistratov86/retroarch-themes/blob/main/catalog.json) over HTTPS on startup, every 15 minutes and on **Обновить каталог**. The last valid list and verified PNGs stay available during GitHub outages. New entries following the [catalog format](https://github.com/vakalistratov86/retroarch-themes) require no app rebuild. Refreshing the list leaves the selected theme unchanged.
 
-The five [XMB packs](https://github.com/vakalistratov86/retroarch-themes/releases/tag/v2.0.1) each contain their own font, 130 icons, main menu and playlist backgrounds and five cartridge templates. The NAS verifies the release ZIP against the catalog SHA-256, checks its contents and keeps it under `theme-packs/<sha256>.zip` in the state directory. Uncached releases and previews require GitHub access. The NAS never uploads game content to GitHub.
+The five [XMB packs](https://github.com/vakalistratov86/retroarch-themes/releases/tag/v2.1.0) each contain their own font, 232 icons (including 107 playlist badges), main menu and playlist backgrounds and five cartridge templates. The NAS verifies the release ZIP against the catalog SHA-256, checks its contents and keeps it under `theme-packs/<sha256>.zip` in the state directory. Uncached releases and previews require GitHub access. The NAS never uploads game content to GitHub.
 
 For each selected game, the NAS uses box art, then title art, then a screenshot or a text label. NES, SNES and Mega Drive use different cartridges, PlayStation uses a stylized disc-inspired cartridge and DOS uses a floppy disk. A sync updates cartridges when their selection or local artwork changes.
 

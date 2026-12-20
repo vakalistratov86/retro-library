@@ -22,3 +22,9 @@ corrections and aliases with source links; it is not a copy of a provider catalo
 
 Pillow is an installed dependency under its own HPND/PIL-derived license:
 https://github.com/python-pillow/Pillow/blob/main/LICENSE
+
+The offline platform wordmarks in platforms.css come from RetroArch Themes.
+Sources include ES-DE System Logos, RetroPie and Wikimedia. See the complete
+list of credits, adjustments and custom labels for each platform:
+https://github.com/vakalistratov86/retroarch-themes/blob/v2.1.0/ATTRIBUTION.txt
+Third-party marks belong to their respective owners. No endorsement is implied.

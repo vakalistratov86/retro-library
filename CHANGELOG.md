@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.1 — 2026-12-20
+
+- Show platform wordmarks in accessible filters and white badges over game covers. Keep the original artwork intact.
+- Bundle 107 offline playlist marks. Match future systems by database name, with text fallback for unknown names.
+- Support all five 2.1.0 theme packs, retain legacy ZIP support and localize the English catalog in the Russian UI.
+
 ## 1.6.4 — 2026-12-20
 
 - Fit the label to the local cover on the standard NES shell, center art on SNES and Mega Drive, and use an MS-DOS strip beside portrait floppy labels.

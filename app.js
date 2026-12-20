@@ -16,7 +16,25 @@ function showView(view){selectedView=view;document.querySelectorAll('.view').for
  renderView()}
 function renderView(){if(!state)return;if(selectedView==='library')renderGames();if(selectedView==='bios')renderFiles();if(selectedView==='backup')renderBackups();if(selectedView==='activity')$('events').innerHTML=state.events.length?state.events.map(e=>'<div class="event"><time>'+date(e.time)+'</time><span>'+escapeHTML(e.message)+'</span></div>').join(''):'Событий пока нет.'}
 function gameState(g){const values=[g.path,...(g.dependencies||[])].map(p=>state.files[p]?.state||'unknown');for(const s of ['conflict','missing','update','unknown'])if(values.includes(s))return s;return 'present'}
-function renderGames(){const query=$('search').value.toLowerCase();const games=state.games.filter(g=>(!selectedSystem||g.system===selectedSystem)&&g.label.toLowerCase().includes(query));$('collection-title').textContent=selectedSystem||'Вся коллекция';$('result-count').textContent=games.length+' игр';$('games').innerHTML=games.length?games.map(g=>'<article class="game"><div class="art '+(g.cover?'':'placeholder')+'">'+(g.cover?'<img loading="lazy" src="/cover/'+encodeURIComponent(g.cover)+'" alt="'+escapeHTML(g.label)+'">':escapeHTML(g.system))+'<span class="system-label">'+escapeHTML(g.system)+'</span></div><div class="game-body"><h3 title="'+escapeHTML(g.label)+'">'+escapeHTML(g.label)+'</h3><div class="game-bottom">'+pill(gameState(g))+(!g.cover?'<button class="cover-button" data-path="'+escapeHTML(g.path)+'" title="Добавить обложку PNG" aria-label="Добавить обложку для '+escapeHTML(g.label)+'">▧</button>':'')+'</div></div></article>').join(''):'<p class="empty">Игры не найдены. Попробуйте другую систему или добавьте ROM.</p>';document.querySelectorAll('.cover-button').forEach(b=>b.onclick=()=>{coverGame=state.games.find(g=>g.path===b.dataset.path);$('cover-input').click()})}
+function platformIcon(system){
+ const platform=state.platforms?.[system]||system;
+ return '<span class="platform-icon" aria-hidden="true" data-platform="'+escapeHTML(platform)+'">'+escapeHTML(system)+'</span>';
+}
+function systemTabs(systems){
+ const tabs=$('system-tabs');
+ const button=(key,title,inner)=>'<button type="button" data-system="'+escapeHTML(key)+'" title="'+escapeHTML(title)+'" aria-label="'+escapeHTML(title)+'" aria-pressed="'+(selectedSystem===key)+'" class="'+(selectedSystem===key?'selected':'')+'">'+inner+'</button>';
+ tabs.innerHTML=button('','Все системы','Все системы')+systems.map(key=>button(key,key,platformIcon(key))).join('');
+ tabs.onclick=e=>{
+  const target=e.target.closest('button[data-system]');
+  if(!target||!tabs.contains(target))return;
+  selectedSystem=target.dataset.system;
+  for(const b of tabs.children){
+   b.classList.toggle('selected',b===target);
+   b.setAttribute('aria-pressed',String(b===target));
+  }
+  renderGames();
+ };
+}
 function renderFiles(){$('bios-table').innerHTML=state.bios.map(b=>'<tr><td>'+escapeHTML(b.path.split('/').pop())+'</td><td>'+bytes(b.size)+'</td><td><span class="pill '+(b.known_good?'present':b.known_good===false?'conflict':'')+'">'+(b.known_good?'MD5 совпадает':b.known_good===false?'MD5 не совпадает':'Нет эталона')+'</span></td><td>'+pill(state.files[b.path]?.state||'unknown')+'</td></tr>').join('')||'<tr><td colspan="4">BIOS пока нет</td></tr>';const filter=$('file-filter').value;$('files-table').innerHTML=state.inventory.filter(f=>!filter||f.state===filter).map(f=>'<tr><td class="path">'+escapeHTML(f.path)+'</td><td>'+bytes(f.size)+'</td><td>'+pill(f.state)+'</td></tr>').join('')||'<tr><td colspan="3">Нет файлов для этого фильтра</td></tr>'}
 function renderBackups(){
  const sel=$('backup-destination'),old=sel.value;
@@ -175,19 +193,13 @@ async function refresh(){
   $('stat-files').textContent=fileCount(state.total_files)+' на NAS';
   if(!$('upload-system').options.length){
    $('upload-system').innerHTML=state.systems.map(s=>'<option>'+escapeHTML(s)+'</option>').join('');
-   $('system-tabs').innerHTML='<button data-system="" class="selected">Все системы</button>'+state.systems.map(s=>'<button data-system="'+escapeHTML(s)+'">'+escapeHTML(s)+'</button>').join('');
-   $('system-tabs').onclick=e=>{
-    if(e.target.tagName!=='BUTTON')return;
-    selectedSystem=e.target.dataset.system;
-    [...$('system-tabs').children].forEach(b=>b.classList.toggle('selected',b===e.target));
-    renderGames();
-   };
+   systemTabs(state.systems);
   }
   renderView();
   renderProgress(state);
  }catch(e){serviceError(e)}
 }
-document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>showView(b.dataset.view));$('search').oninput=renderGames;$('file-filter').onchange=renderFiles;
+document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>showView(b.dataset.view));$('file-filter').onchange=renderFiles;
 $('sync').onclick=async()=>{try{await post('/api/sync');toast('Проверка Apple TV запущена');setTimeout(refresh,1200)}catch(e){toast(e.message)}};
 $('add').onclick=()=>{$('upload-dialog').showModal()};
 function hint(){const kind=$('upload-kind').value,s=$('upload-system').value;$('system-field').hidden=kind==='bios';$('format-hint').textContent=kind==='bios'?'BIOS: .bin, .rom, .bios, .dat':({NES:'NES: .nes, .fds, .zip',SNES:'SNES: .smc, .sfc, .zip','Mega Drive':'Mega Drive: .md, .gen, .smd, .bin, .zip',PlayStation:'PlayStation: .bin + .cue, .chd, .iso, .pbp, .m3u',DOS:'DOS: .dosz, .zip'})[s]}
@@ -209,4 +221,4 @@ $('backup-import').onchange=async e=>{
   $('import-progress').textContent='Архив загружен и проверен';await refresh();$('restore-saves').checked=false;$('restore-dialog').showModal();renderBackups();
  }catch(err){$('import-progress').textContent=err.message;toast(err.message)}finally{$('backup-import').disabled=false;e.target.value=''}
 };
-refresh();setInterval(refresh,5000);setInterval(pollProgress,1000);
+window.addEventListener('DOMContentLoaded',()=>{refresh();setInterval(refresh,5000);setInterval(pollProgress,1000)},{once:true});

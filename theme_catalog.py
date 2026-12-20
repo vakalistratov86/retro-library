@@ -16,7 +16,23 @@ SOURCE = 'https://raw.githubusercontent.com/vakalistratov86/retroarch-themes/mai
 SLUG = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
 HASH = re.compile(r'[a-f0-9]{64}')
 DEFAULTS = json.loads(Path(__file__).with_name('theme_defaults.json').read_text('utf-8'))
-BUILTIN = DEFAULTS['themes']
+LOCAL_TITLES = {
+    'night-air': ('Ночной эфир', 'Пиксельная'),
+    'sakura': ('Сакура', 'Японская'),
+    'neon-sunset': ('Неоновый закат', 'Ретровейв'),
+    'silent-peaks': ('Тихие вершины', 'Природа'),
+    'moon-base': ('Лунная база', 'Космос'),
+}
+
+
+def localized(item):
+    if item['id'] not in LOCAL_TITLES:
+        return item
+    name, style = LOCAL_TITLES[item['id']]
+    return dict(item, name=name, style=style)
+
+
+BUILTIN = [localized(item) for item in DEFAULTS['themes']]
 ORIGINAL = dict(id='original', name='Исходная', style='Стандартная')
 _update = threading.Lock()
 _stars = threading.Lock()
@@ -114,7 +130,7 @@ def refresh(s):
     try:
         try:
             rows = validate(json.loads(fetch('catalog.json', 512 * 1024)))
-            result = dict(themes=rows, checked=s.now(), error='')
+            result = dict(themes=[localized(item) for item in rows], checked=s.now(), error='')
         except Exception as exc:
             result = dict(cached(s), error='Нет обновления с GitHub. Показываем сохранённые темы.')
             s.event('Каталог тем: ' + str(exc))
