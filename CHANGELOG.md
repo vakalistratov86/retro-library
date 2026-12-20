@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0 — 2026-12-20
+
+- Browse XMB themes six at a time with search, style filters, shared favorites, larger previews and a marker for the active theme.
+- Read the public GitHub catalog at startup, every 15 minutes or on demand. Keep the last valid index and verify downloaded PNGs against their SHA-256 digests.
+- Apply a selected wallpaper and text color with the Night Air assets. Check for catalog changes before accepting an installation and retain the confirmed choice for offline transfers.
+
 ## 1.4.0 — 2026-12-20
 
 - Choose Night Air or restore the original appearance under Конфигурации. Store a rollback profile before writing the menu configuration.

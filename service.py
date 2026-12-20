@@ -23,6 +23,7 @@ import sys
 from recovery import Recovery
 import profiles
 import themes
+import theme_catalog
 
 metadata_manager = None
 recovery = None
@@ -844,7 +845,13 @@ class Handler(BaseHTTPRequestHandler):
             elif parsed.path == '/api/progress':
                 self.json(progress_snapshot())
             elif parsed.path == '/health':
-                self.json({'ok': True, 'version': '1.4.0'})
+                self.json({'ok': True, 'version': '1.5.0'})
+            elif parsed.path == '/api/themes':
+                self.json(theme_catalog.public(sys.modules[__name__]))
+            elif parsed.path.startswith('/theme-preview/'):
+                server = sys.modules[__name__]
+                item = theme_catalog.find(server, parsed.path[len('/theme-preview/'):])
+                self.send_file(theme_catalog.asset(server, item, 'preview'))
             elif parsed.path == '/night-air.png':
                 with themes.package(sys.modules[__name__]) as pack:
                     self.send_bytes(200, pack.read('preview.png'), 'image/png')
@@ -856,7 +863,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not rel.startswith('thumbnails/') or not rel.endswith('.png'):
                     raise ValueError('Недопустимый путь')
                 self.send_file(safe_path(ROOT, rel))
-            elif parsed.path in ('/', '/app.js', '/library.js', '/style.css', '/profiles.js', '/profiles.css'):
+            elif parsed.path in ('/', '/app.js', '/library.js', '/style.css', '/profiles.js', '/profiles.css', '/gallery.js', '/gallery.css'):
                 p = APP / ('index.html' if parsed.path == '/' else parsed.path[1:])
                 self.send_bytes(200, p.read_bytes(), mimetypes.guess_type(p.name)[0] + '; charset=utf-8')
             else:
@@ -887,7 +894,12 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 <= length <= (256 * 1024 if parsed.path == '/api/selection' else 4096):
                 raise ValueError('Запрос слишком велик')
             body = json.loads(self.rfile.read(length) or b'{}')
-            if parsed.path.startswith('/api/profiles/'):
+            if parsed.path == '/api/themes/favorite':
+                self.json({'favorites': theme_catalog.favorite(sys.modules[__name__], body)})
+            elif parsed.path == '/api/themes/refresh':
+                theme_catalog.refresh(sys.modules[__name__])
+                self.json(theme_catalog.public(sys.modules[__name__]))
+            elif parsed.path.startswith('/api/profiles/'):
                 self.json(profiles.handle(sys.modules[__name__], parsed.path.split('/')[-1], body))
             elif parsed.path == '/api/sync':
                 wake.set()
@@ -1064,6 +1076,7 @@ def main():
         metadata_manager = MetadataManager(sys.modules[__name__])
         metadata_manager.start()
     threading.Thread(target=sync_loop, daemon=True).start()
+    threading.Thread(target=theme_catalog.loop, args=(sys.modules[__name__],), daemon=True).start()
     event(f'Retro Library запущен. Apple TV: {TARGET}; интервал: {INTERVAL} сек.')
     ThreadingHTTPServer(('0.0.0.0', PORT), Handler).serve_forever()
 

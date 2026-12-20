@@ -25,7 +25,7 @@ jobs:
           node-version: '24'
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest -v
-      - run: node --check app.js && node --check library.js && node --check profiles.js
+      - run: node --check app.js && node --check library.js && node --check profiles.js && node --check gallery.js
       - run: python scripts/check_public_tree.py
   container:
     runs-on: ubuntu-latest

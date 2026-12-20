@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Retro Library</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script><script src="/library.js" defer></script><link rel="stylesheet" href="/profiles.css"><script src="/profiles.js" defer></script></head>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Retro Library</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script><script src="/library.js" defer></script><link rel="stylesheet" href="/profiles.css"><link rel="stylesheet" href="/gallery.css"><script src="/gallery.js" defer></script><script src="/profiles.js" defer></script></head>
 <body>
 <aside><a class="brand" href="/" aria-label="Retro Library"><span class="brand-icon">▦</span><span>RETRO<span class="brand-light">LIBRARY</span></span></a><p class="eyebrow">ВАША КОЛЛЕКЦИЯ</p><nav><button class="nav active" data-view="library">▦ <span>Библиотека</span><span id="nav-count"></span></button><button class="nav" data-view="bios">◈ <span>BIOS и файлы</span></button><button class="nav" data-view="profiles"><i data-icon="sliders"></i> <span>Конфигурации</span></button><button class="nav" data-view="backup">▣ <span>Резервные копии</span></button><button class="nav" data-view="activity">≡ <span>Журнал</span></button></nav><div class="side-bottom"><div class="device-icon">tv</div><strong>Apple TV</strong><span id="device-ip">Подключение…</span><span id="device-status" class="pill">Проверяем</span><p>Восстановление файлов работает, пока открыт RetroArch.</p></div></aside>
 <main>
@@ -44,15 +44,20 @@
   <div class="metric"><small>Последняя проверка</small><strong id="time"></strong></div>
   <button class="secondary" id="refresh"><i data-icon="sync"></i>Обновить</button>
 </section>
-<section class="panel theme-picker" aria-labelledby="theme-heading">
-  <div class="theme-info"><h2 id="theme-heading">Тема меню</h2><p id="theme-status">Проверяем оформление XMB…</p></div>
-  <div class="theme-options" role="group" aria-label="Оформление RetroArch">
-    <button data-theme="original" aria-pressed="false"><span class="theme-art stock"></span><span>Исходная<small>Ваши настройки</small></span></button>
-    <button data-theme="night-air" aria-pressed="true"><span class="theme-art night"><img hidden id="theme-preview" alt=""></span><span>Ночной эфир<small>8 бит · 5 систем</small></span></button>
-  </div>
-  <button class="primary" id="theme-send" disabled>Применить тему</button>
+<section class="panel trow">
+  <img id="tcurrent" alt=""><div><h2>Тема меню</h2><div class="tmeta"><strong id="tname"></strong><small id="tstatus"></small></div></div>
+  <button id="theme-cancel" class="secondary" hidden>Отменить установку</button>
+  <button class="secondary" id="browse"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 2h6v6H2zM12 2h6v6h-6zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>Каталог тем <span class="num" id="catalog-total"></span></button>
 </section>
-
+<dialog id="gallery" aria-labelledby="galleryTitle">
+  <div class="g-top"><h2 id="galleryTitle">Каталог тем</h2><span class="num" id="g-count"></span><button id="reload-themes" title="Обновить с GitHub">Обновить каталог</button><button aria-label="Закрыть" class="gx">×</button></div>
+  <div class="g-tools"><label class="g-find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" placeholder="Поиск по названию" aria-label="Поиск по названию"></label>
+  <select id="style" aria-label="Стиль темы"><option value="">Все стили</option></select><button id="faves" aria-pressed="false">☆ Избранное</button></div>
+  <p id="g-note" role="status" hidden></p>
+  <div id="g-grid"></div>
+  <div class="g-bottom"><span id="range"></span><div id="paging"></div><button id="large" class="secondary">Предпросмотр</button><button id="apply" class="primary">Выбрать тему</button></div>
+</dialog>
+<dialog id="zoom"><div class="g-top"><h2 id="zoomtitle"></h2><span class="g-tag">Предпросмотр</span><button class="gx" aria-label="Закрыть">×</button></div><img id="zoomphoto" alt="Предпросмотр темы"><div class="g-bottom"><button class="secondary" id="back">Назад</button><button id="zoomapply" class="primary">Выбрать тему</button></div></dialog>
 <div class="layout">
   <section class="panel profiles">
     <div class="row list-title"><h2>Профили на NAS</h2><span id="count" class="num"></span></div>

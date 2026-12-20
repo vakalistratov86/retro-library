@@ -1,5 +1,6 @@
-"""Pin one XMB artwork release. Only theme-specific settings are modified."""
+"""Install shared XMB assets and a selected, verified catalog wallpaper."""
 import hashlib
+from itertools import chain
 import io
 import re
 from pathlib import Path
@@ -11,6 +12,7 @@ import zipfile
 from PIL import Image
 
 import profiles
+import theme_catalog as catalog
 
 PACK = 'night-air-1.0.0.zip'
 URL = 'https://github.com/vakalistratov86/retroarch-themes/releases/download/v1.0.0/' + PACK
@@ -39,6 +41,9 @@ def active(files):
     if not files:
         return None
     opts = profiles.parse(files[config(files)])
+    look = re.search(re.escape(BASE) + r'/looks/([a-z0-9-]+)/[a-f0-9]{64}\.png$', opts.get('menu_wallpaper', ''))
+    if look:
+        return look[1]
     return 'night-air' if any(BASE + '/' in opts.get(k, '') for k in
                               ('menu_wallpaper', 'xmb_font', 'thumbnails_directory')) else 'original'
 
@@ -57,18 +62,30 @@ def pending(s):
     return s.read_json(s.STATE / 'theme-request.json', {})
 
 
+def selection(s, body):
+    row = catalog.find(s, body.get('theme'))
+    if row.get('preview') and body.get('version') != profiles.version(row):
+        raise ValueError('Тема изменилась. Откройте каталог заново.')
+    return row
+
+
 def queue(s, body):
     cache = s.read_json(s.STATE / 'profile-device.json', {})
-    if not cache or body.get('theme') != 'night-air':
+    row = selection(s, body)
+    if not cache or row['id'] == 'original':
         raise ValueError('Сначала получите настройки Apple TV.')
+    if pending(s):
+        raise ValueError('Сначала отмените предыдущую установку.')
     files = profiles.decode(cache['files'])
-    if body.get('revision') != profiles.fingerprint(files) or active(files) != 'original':
+    if body.get('revision') != profiles.fingerprint(files):
         raise ValueError('Обновите сравнение с Apple TV.')
     with package(s, True):
         pass
+    if 'wallpaper' in row:
+        catalog.asset(s, row, 'wallpaper')
     s.atomic_json(s.STATE / 'theme-request.json',
-                  dict(target=s.TARGET, signature=signature(files), created=s.now()))
-    s.event('«Ночной эфир» ожидает подключения RetroArch')
+                  dict(target=s.TARGET, signature=signature(files), created=s.now(), theme=row))
+    s.event('«' + row['name'] + '» ожидает подключения RetroArch')
     s.wake.set()
 
 
@@ -87,8 +104,10 @@ def run_pending(s, dav):
         profiles.cache_device(s, current, cache.get('active'), cache.get('undo'))
         if signature(current) != job['signature']:
             raise ValueError('Настройки оформления изменились. Примените тему вручную.')
-        apply(s, dav, current, 'night-air', profiles.records(s), cache)
-        s.event('Перезапустите RetroArch, чтобы увидеть «Ночной эфир»')
+        # A request queued by 1.4 always referred to Night Air.
+        row = job.get('theme', catalog.BUILTIN[1])
+        apply(s, dav, current, row, profiles.records(s), cache)
+        s.event('Перезапустите RetroArch, чтобы увидеть «' + row['name'] + '»')
     except Exception as exc:
         s.event('Автоустановка темы остановлена: ' + str(exc))
     finally:
@@ -165,13 +184,13 @@ def resources(s):
             yield from images(s, frame.convert('RGBA'))
 
 
-def install(s, dav):
+def install(s, dav, extra=()):
     """Never overwrite foreign icons. Interrupted installs are resumable."""
     folders = {}
     ownership = s.read_json(s.STATE / 'theme-owned.json', {})
     count = 0
     with tempfile.TemporaryDirectory() as tmp:
-        for path, data in resources(s):
+        for path, data in chain(extra, resources(s)):
             folder, name = path.rsplit('/', 1)
             if folder not in folders:
                 folders[folder] = {i['name'] for i in dav.listing(folder) or []}
@@ -196,20 +215,30 @@ def install(s, dav):
     return count
 
 
-def apply(s, dav, current, choice, items, cache):
+def apply(s, dav, current, row, items, cache):
+    choice = row['id']
     path = config(current)
     before = current[path]
     existing = active(current)
     count = 0
-    if choice == 'night-air':
+    if choice != 'original':
         opts = profiles.parse(before)
         if opts.get('assets_directory', ROOT + 'assets').rstrip('/') != ROOT + 'assets':
             raise ValueError('Для темы требуется стандартная папка ресурсов RetroArch на tvOS')
-        if existing != choice and opts.get('xmb_theme') == '6':
+        if existing == 'original' and opts.get('xmb_theme') == '6':
             raise ValueError('В XMB уже выбран другой пользовательский набор значков')
-        desired = profiles.update(before, SETTINGS)
-        count = install(s, dav)
-    elif choice == 'original' and existing == 'night-air':
+        settings = SETTINGS.copy()
+        extra = []
+        if choice != 'night-air':
+            png = catalog.asset(s, row, 'wallpaper')
+            rel = f'{BASE}/looks/{choice}/{png.name}'
+            extra.append((rel, png.read_bytes()))
+            settings.update(menu_wallpaper=ROOT + rel, menu_dynamic_wallpaper_enable='false')
+            for channel, value in zip(('red', 'green', 'blue'), bytes.fromhex(row['color'])):
+                settings['menu_font_color_' + channel] = str(value)
+        desired = profiles.update(before, settings)
+        count = install(s, dav, extra)
+    elif existing != 'original':
         base = baseline(items)
         if not base:
             raise ValueError('Снимок исходной темы не найден. Восстановите профили из архива.')
@@ -232,6 +261,6 @@ def apply(s, dav, current, choice, items, cache):
         if dav.remote_hash(path)[0] != hashlib.sha256(desired).hexdigest():
             raise RuntimeError('Проверка retroarch.cfg не прошла. Исходная копия сохранена на NAS.')
     profiles.cache_device(s, {**current, path: desired}, cache.get('active'), cache.get('undo'))
-    s.event(('Проверена тема «Ночной эфир», файлов: ' + str(count)) if choice == 'night-air'
+    s.event(('Проверена тема «' + row['name'] + '», файлов: ' + str(count)) if choice != 'original'
             else 'Восстановлено исходное оформление RetroArch')
     return count

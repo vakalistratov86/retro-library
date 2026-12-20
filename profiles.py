@@ -290,10 +290,10 @@ def report(s, selected=None):
     if not active:
         active = next((p for p in matches if p['kind'] != 'preset' or p['system'] == 'all'), None)
     baseline = themes.baseline(records_list)
+    queued = themes.pending(s)
     return dict(profiles=result, selected=selected, checked=cache.get('checked'),
                 theme=themes.active(current), themeBase=baseline and baseline['id'],
-                themePreview=(s.STATE / themes.PACK).is_file(),
-                themeQueued=bool(themes.pending(s)),
+                themeQueued=bool(queued), queuedTheme=queued.get('theme', themes.catalog.BUILTIN[1])['name'] if queued else '',
                 active=active and active['id'], undo=cache.get('undo'),
                 revision=fingerprint(current) if current else None)
 
@@ -378,7 +378,7 @@ def handle(s, op, body):
                 if op == 'theme':
                     if body.get('revision') != fingerprint(current):
                         raise ValueError('Настройки изменились. Обновите список.')
-                    count = themes.apply(s, dav, current, body.get('theme'), items, cache)
+                    count = themes.apply(s, dav, current, themes.selection(s, body), items, cache)
                     return dict(report(s), verifiedAssets=count)
                 if op == 'save':
                     ident = snapshot(s, current, name, desc)['id']

@@ -3,6 +3,9 @@
 !service.py
 !profiles.py
 !themes.py
+!theme_catalog.py
+!gallery.js
+!gallery.css
 !profiles.js
 !profiles.css
 !recovery.py

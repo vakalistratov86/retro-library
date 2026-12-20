@@ -17,61 +17,33 @@ const icons={
 const svg=n=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[n]+'"/></svg>';
 document.querySelectorAll('[data-icon]').forEach(i=>i.innerHTML=svg(i.dataset.icon));
 let data={profiles:[]}, selected, mode='diff', busy=false, fresh=false, problem='';
-let themeChoice='night-air';
-const themeNames={original:'Исходная','night-air':'Ночной эфир'};
-const themeButtons=document.querySelectorAll('#profiles-view [data-theme]');
+
 function showTheme(){
- const name=themeNames[data.theme];
- $('theme-status').textContent=name?(fresh?'На Apple TV · ':'При проверке · ')+name:'Нет данных о теме';
- if(data.themePreview&&!$('theme-preview').src){
-  $('theme-preview').onload=()=>$('theme-preview').hidden=false;
-  $('theme-preview').src='/night-air.png';
- }
- themeButtons.forEach(b=>{
-  b.disabled=busy;
-  b.setAttribute('aria-pressed',String(themeChoice===b.dataset.theme));
- });
- if(data.themeQueued){
-  $('theme-status').textContent='Ночной эфир · Ждём RetroArch';
-  $('theme-send').textContent='Отменить установку';
-  $('theme-send').disabled=busy;
-  themeButtons.forEach(b=>b.disabled=true);
-  return;
- }
- const restore=themeChoice==='original';
- if(!fresh&&!restore&&data.theme==='original'){
-  $('theme-send').textContent='При подключении';
-  $('theme-send').disabled=busy;
-  return;
- }
- $('theme-send').textContent=restore?'Вернуть исходную':data.theme===themeChoice?'Проверить файлы темы':'Применить тему';
- $('theme-send').disabled=busy||!fresh||!name||(restore&&(!data.themeBase||data.theme==='original'));
+ themeGallery.status(data,fresh,busy);
 }
-themeButtons.forEach(b=>b.onclick=()=>{themeChoice=b.dataset.theme;showTheme()});
-function changeTheme(){
- if(data.themeQueued){request('theme-cancel');return}
- const theme=themeChoice,revision=data.revision;
- if(!fresh){
-  modal('Установить при подключении?', '<p>Когда RetroArch станет доступен, NAS один раз проверит настройки и установит «Ночной эфир». Если оформление изменилось, установка остановится.</p><p class="note">Откройте RetroArch в главном меню. После сообщения об установке в журнале перезапустите приложение.</p>',
-   'Поставить в очередь',()=>request('theme-queue',{theme,revision}));
-  return;
- }
+function changeTheme(row){
+ const theme=row.id,revision=data.revision;
  const restore=theme==='original',repair=theme===data.theme;
- const body=restore?'Вернём оформление из снимка перед установкой. Остальные настройки останутся прежними.':
- 'Установим фоны, значки и шрифт XMB. Создадим отдельные миниатюры игр в рамке телевизора. Расположение элементов задаёт RetroArch.';
- modal(restore?'Вернуть исходную тему?':repair?'Проверить «Ночной эфир»?':'Применить «Ночной эфир»?',
- '<p>'+body+'</p><p class="note">Перед изменением настроек сохраним снимок на NAS. Игры, сохранения и исходные обложки останутся на месте.</p>'+
- '<p>Закройте игру и оставьте RetroArch открытым до завершения проверки. После смены темы перезапустите приложение.</p>',
- restore?'Вернуть исходную':repair?'Проверить файлы':'Применить тему', async()=>{
+ const offline=!fresh||!state?.online;
+ const name='«'+row.name+'»';
+ const title=offline?'Установить '+name+' при подключении?':restore?'Вернуть исходную тему?':repair?'Проверить '+name+'?':'Применить '+name+'?';
+ const detail=restore?'Вернём оформление из снимка перед установкой. Остальные настройки останутся прежними.':
+ 'Установим '+esc(name)+' и подготовим миниатюры выбранных игр на NAS. Расположение элементов задаёт XMB.';
+ const note=offline?'Установка запустится один раз при подключении RetroArch. Если оформление изменится, передача остановится. Результат появится в журнале.':'Закройте игру и оставьте RetroArch открытым до завершения проверки.';
+ modal(title,'<p>'+detail+'</p><p class="note">Перед изменением настроек сохраним снимок на NAS. Игры, сохранения и исходные обложки останутся на месте.</p><p>'+note+' После смены темы перезапустите RetroArch.</p>',
+ offline?'Поставить в очередь':restore?'Вернуть исходную':repair?'Проверить файлы':'Применить тему', async()=>{
   $('ok').textContent='Проверяем файлы…';
-  const ok=await request('theme',{theme,revision});
-  if(ok)toast('Тема «'+themeNames[theme]+'». '+(data.verifiedAssets?'Проверено файлов: '+data.verifiedAssets+'. ':'')+'Перезапустите RetroArch.');
-  else $('ok').textContent='Закрыть и обновить';
-  if(!ok)$('form').onsubmit=e=>{e.preventDefault();$('modal').close();request('refresh')};
+  const ok=await request(offline?'theme-queue':'theme',{theme,revision,version:row.version});
+  if(ok)toast(offline?name+' ожидает подключения.':'Тема '+name+'. '+(data.verifiedAssets?'Проверено файлов: '+data.verifiedAssets+'. ':'')+'Перезапустите RetroArch.');
+  else{
+   $('ok').textContent='Закрыть и обновить';
+   $('form').onsubmit=e=>{e.preventDefault();$('modal').close();open()};
+  }
   return ok;
  });
 }
-$('theme-send').onclick=changeTheme;
+themeGallery.onChoose(changeTheme);
+$('theme-cancel').onclick=()=>request('theme-cancel');
 const labels={
  audio_latency:'Задержка звука',audio_sync:'Синхронизация звука',audio_rate_control:'Коррекция частоты звука',
  audio_rate_control_delta:'Предел коррекции',audio_out_rate:'Частота звука',audio_resampler:'Ресемплер звука',
@@ -144,8 +116,6 @@ async function request(op,body={}){
   data=result;
   selected=data.profiles.find(p=>p.id===id)||data.profiles.find(p=>p.system==='all')||data.profiles[0];
   if(['refresh','save','send','theme'].includes(op))fresh=true;
-  if(['refresh','send','theme-queue'].includes(op))themeChoice='night-air';
-  if(op==='theme')themeChoice=data.theme;
   if(op!=='refresh')mode='diff';
   return true;
  }catch(e){
@@ -159,6 +129,7 @@ async function request(op,body={}){
 }
 async function open(){
  if(busy)return;
+ themeGallery.load();
  fresh=false;
  if(await request('list')&&state.online)await request('refresh');
 }

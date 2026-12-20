@@ -1,3 +1,6 @@
+import hashlib
+import io
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -6,6 +9,8 @@ from unittest.mock import patch
 import profiles
 import service as s
 import themes
+import theme_catalog as catalog
+from PIL import Image
 from test_profiles import SettingsDAV
 
 
@@ -87,4 +92,78 @@ class ThemeTests(unittest.TestCase):
         self.dav.fail = self.icon
         with self.assertRaises(ConnectionError):
             self.send(self.start)
+        self.assertFalse(self.dav.writes)
+
+    def load_catalog(self):
+        image = io.BytesIO()
+        Image.new('RGB', (160, 90), 'navy').save(image, 'PNG')
+        raw = image.getvalue()
+        digest = hashlib.sha256(raw).hexdigest()
+        rows = [dict(t, preview=digest) for t in catalog.BUILTIN]
+        rows.append(dict(id='ocean', name='Океан', style='Море', preview=digest,
+                         wallpaper=digest, color='aa55ff'))
+        doc = dict(schema=1, themes=rows)
+        with patch.object(catalog, 'fetch', side_effect=lambda path, _: json.dumps(doc).encode()
+                          if path == 'catalog.json' else raw):
+            catalog.refresh(s)
+        self.assertEqual(len(catalog.public(s)['themes']), 3)
+        return catalog.public(s)['themes'][-1]
+
+    def test_theme_to_theme_and_original(self):
+        original = self.dav.data[self.path]
+        info = self.send(self.start)
+        row = self.load_catalog()
+        with self.assertRaises(ValueError):
+            self.send(info, 'ocean')
+        changed = self.api_theme(info, row)
+        self.assertEqual(changed['theme'], 'ocean')
+        self.assertEqual(changed['themeBase'], info['themeBase'])
+        cfg = profiles.parse(self.dav.data[self.path])
+        self.assertEqual(cfg['menu_dynamic_wallpaper_enable'], 'false')
+        self.assertEqual(cfg['menu_font_color_red'], '170')
+        self.assertIn('looks/ocean/', cfg['menu_wallpaper'])
+        self.api_theme(changed, catalog.public(s)['themes'][0])
+        self.assertEqual(self.dav.data[self.path], original)
+
+    def api_theme(self, info, item, op='theme'):
+        return profiles.handle(s, op, dict(theme=item['id'], revision=info['revision'], version=item['version']))
+
+    def test_queued_choice_survives_catalog_changes(self):
+        row = self.load_catalog()
+        with patch.object(themes, 'package'):
+            self.api_theme(self.start, row, 'theme-queue')
+        (s.STATE / 'theme-catalog.json').unlink()
+        themes.run_pending(s, self.dav)
+        self.assertEqual(themes.active(self.dav.data), 'ocean')
+
+    def test_legacy_queue(self):
+        files = profiles.decode(s.read_json(s.STATE / 'profile-device.json', {})['files'])
+        s.atomic_json(s.STATE / 'theme-request.json', dict(target=s.TARGET, signature=themes.signature(files)))
+        themes.run_pending(s, self.dav)
+        self.assertEqual(themes.active(self.dav.data), 'night-air')
+
+    def test_offline_cache_and_favorites(self):
+        row = self.load_catalog()
+        catalog.favorite(s, dict(id='ocean', starred=True))
+        with patch.object(catalog, 'fetch', side_effect=ConnectionError('offline')):
+            catalog.refresh(s)
+            self.assertTrue(catalog.asset(s, row, 'preview').is_file())
+        self.assertTrue(catalog.public(s)['error'])
+        self.assertEqual(catalog.public(s)['favorites'], ['ocean'])
+        self.assertEqual(catalog.public(s)['themes'][-1], row)
+        self.assertEqual(catalog.favorite(s, dict(id='ocean', starred=False)), [])
+
+    def test_catalog_allowlist(self):
+        self.load_catalog()
+        rows = catalog.cached(s)['themes']
+        for invalid in [dict(id='../file'), dict(id='original'), dict(url='http://invalid.local/'),
+                        dict(color='bad'), dict(wallpaper='invalid'), dict(name='a\nb')]:
+            with self.assertRaises(ValueError):
+                catalog.validate(dict(schema=1, themes=rows[:2] + [dict(rows[-1], **invalid)]))
+
+    def test_corrupt_png_stops_before_upload(self):
+        row = self.load_catalog()
+        catalog.asset(s, row, 'preview').unlink()
+        with patch.object(catalog, 'fetch', return_value=b'wrong'), self.assertRaises(ValueError):
+            self.api_theme(self.start, row)
         self.assertFalse(self.dav.writes)
