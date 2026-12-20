@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.3 — 2026-12-20
+
+- Show locally available titles and gameplay frames under the cartridge. Use the native XMB preview cycle for two larger views.
+- Keep playlist changes on generated Apple TV copies, with original NAS playlists retained. Rebuild previews when a screenshot or title changes.
+- Stage pending images in a private temporary directory on the state volume to handle libraries larger than the container tmpfs.
+- Update the fallback catalog to [Themes 2.0.1](https://github.com/vakalistratov86/retroarch-themes/releases/tag/v2.0.1), which fixes Cyrillic О and П in Night Air.
+
 ## 1.6.1 — 2026-12-20
 
 - Install five independent [XMB packs](https://github.com/vakalistratov86/retroarch-themes/releases/tag/v2.0.0) with Cyrillic fonts, console icons and system-specific cartridge artwork. Move the original appearance action outside the gallery.

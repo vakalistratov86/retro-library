@@ -28,13 +28,13 @@ function changeTheme(row){
  const name='«'+row.name+'»';
  const title=offline?'Установить '+name+' при подключении?':restore?'Вернуть исходную тему?':repair?'Проверить '+name+'?':'Применить '+name+'?';
  const detail=restore?'Вернём оформление из снимка перед установкой. Остальные настройки останутся прежними.':
- 'Установим '+esc(name)+' и подготовим картриджи с обложками выбранных игр на NAS. Расположение элементов задаёт XMB.';
+ 'Установим '+esc(name)+' и подготовим картриджи с обложками и кадрами выбранных игр на NAS. Расположение элементов задаёт XMB.';
  const note=offline?'Установка запустится один раз при подключении RetroArch. Если оформление изменится, передача остановится. Результат появится в журнале.':'Закройте игру и оставьте RetroArch открытым до завершения проверки.';
  modal(title,'<p>'+detail+'</p><p class="note">Перед изменением настроек сохраним снимок на NAS. Игры, сохранения и исходные обложки останутся на месте.</p><p>'+note+' После передачи полностью закройте и снова откройте RetroArch. Если оформление сбрасывается, отключите сохранение конфигурации при выходе перед повторной передачей.</p>',
  offline?'Поставить в очередь':restore?'Вернуть исходную':repair?'Проверить файлы':'Применить тему', async()=>{
   $('ok').textContent='Проверяем файлы…';
   const ok=await request(offline?'theme-queue':'theme',{theme,revision,version:row.version});
-  if(ok)toast(offline?name+' ожидает подключения.':'Тема '+name+'. '+(data.verifiedAssets?'Проверено файлов: '+data.verifiedAssets+'. ':'')+'Перезапустите RetroArch.');
+  if(ok)toast(offline?name+' ожидает подключения.':'Тема '+name+'. '+(data.verifiedAssets?'Проверено файлов: '+data.verifiedAssets+'. ':'')+'Перезапустите RetroArch. Просмотр кадров — Start, затем поиск (X).');
   else{
    $('ok').textContent='Закрыть и обновить';
    $('form').onsubmit=e=>{e.preventDefault();$('modal').close();open()};

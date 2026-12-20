@@ -183,12 +183,16 @@ def sync_sources(games=None):
     sources = {rel: safe_path(ROOT, rel) for rel in files if rel not in excluded and (rel in selected or selection.get(rel, True))}
     if games:
         sources = {rel: p for rel, p in sources.items() if not rel.startswith('thumbnails/') or rel in selected}
+    carousel = read_json(STATE / 'theme-art.json', {}).get('carousel')
     for system, (db, *_rest) in SYSTEMS.items():
         rel = 'playlists/' + db + '.lpl'
         if rel not in files:
             continue
         data = read_json(ROOT / rel, {})
         data['items'] = [i for i in data['items'] if selection.get(i['path'].split('RetroArch/', 1)[-1], True)]
+        if carousel and (data.get('right_thumbnail_mode'), data.get('left_thumbnail_mode')) == (4, 2):
+            # Let XMB cycle the primary slot. A second slot would duplicate the strip.
+            data.update(right_thumbnail_mode=0, left_thumbnail_mode=1)
         target = STATE / 'device-playlists' / (db + '.lpl')
         if not target.exists() or read_json(target, {}) != data:
             atomic_json(target, data)
@@ -847,7 +851,7 @@ class Handler(BaseHTTPRequestHandler):
             elif parsed.path == '/api/progress':
                 self.json(progress_snapshot())
             elif parsed.path == '/health':
-                self.json({'ok': True, 'version': '1.6.1'})
+                self.json({'ok': True, 'version': '1.6.3'})
             elif parsed.path == '/api/themes':
                 self.json(theme_catalog.public(sys.modules[__name__]))
             elif parsed.path.startswith('/theme-preview/'):

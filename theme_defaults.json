@@ -6,9 +6,9 @@
       "style": "Пиксельная",
       "color": "f8efff",
       "font": "Pixelify Sans",
-      "release": "2.0.0",
+      "release": "2.0.1",
       "preview": "f5615f86c16858fe570493dd48dd00b4443b73ce8b296d810e1c24f6bcb99d3d",
-      "pack": "6f87caca0f40d0ffa9a7814d29532be748123448ebafa89c03fc889e7f820c5f"
+      "pack": "c359a1204e009ceda37d04a5a6848f25ee1bf023f0b5ffedd63cf0d5e8822c94"
     },
     {
       "id": "sakura",
@@ -16,7 +16,7 @@
       "style": "Японская",
       "color": "352632",
       "font": "Prata",
-      "release": "2.0.0",
+      "release": "2.0.1",
       "preview": "e33434e9b323a649f3cf799f9f131a3431e731ea39fe6b05be45f33f79136bb0",
       "pack": "ceb98c1cf52201f74f71e6ff35d2fa6c1cb5475c16de1dddb0b81222629aba9a"
     },
@@ -26,7 +26,7 @@
       "style": "Ретровейв",
       "color": "fff3ff",
       "font": "Russo One",
-      "release": "2.0.0",
+      "release": "2.0.1",
       "preview": "0ed193500c513ee57b806f1e7ff1c3841db50e1c612a2bc7950396e0540bef32",
       "pack": "36143989f8a6dbdba7e09948b4e34d6919440d30bb134ae018a17223ac175041"
     },
@@ -36,7 +36,7 @@
       "style": "Природа",
       "color": "f4f4d7",
       "font": "Nunito",
-      "release": "2.0.0",
+      "release": "2.0.1",
       "preview": "15cd20f6126bb987fb5a0c78079fe0ec432c37fd51b20a0c99c20d5442ddea83",
       "pack": "6d31a20ce0959f8558d18fdc54555ac7d7245747367dc6044c4da56d98128bab"
     },
@@ -46,7 +46,7 @@
       "style": "Космос",
       "color": "e6f4ff",
       "font": "IBM Plex Mono",
-      "release": "2.0.0",
+      "release": "2.0.1",
       "preview": "a10b77fff3d2eb6c177758b915e8832559683a74c6936e3b59500a09e632395a",
       "pack": "7bc35c9f19a4d8c1a58c9cc9dfd34e532d50b19f508047d7513c55a8151123ff"
     }

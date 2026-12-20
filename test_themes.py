@@ -215,3 +215,46 @@ class ThemeTests(unittest.TestCase):
         self.assertEqual(opts['thumbnails_directory'], themes.ART + 'thumbnails')
         self.assertEqual(opts['xmb_font'], themes.ART + 'font.ttf')
         self.assertEqual(themes.active({path: b'menu_driver = "ozone"\n'}, s), 'original')
+
+    def test_carousel_modes_and_missing_art(self):
+        shell = Image.new('RGBA', (120, 110), 'navy')
+        capture = Image.new('RGBA', (80, 60), 'red')
+        title = Image.new('RGBA', (80, 60), 'blue')
+        frames = [capture, title, None]
+        pages = [themes.carousel(shell, frames, 'neon-sunset', n) for n in range(3)]
+        self.assertEqual(pages[0].size, (1000, 1152))
+        self.assertEqual(pages[0].getpixel((273, 939)), (0, 0, 255, 255))
+        self.assertEqual(pages[0].getpixel((727, 939)), (255, 0, 0, 255))
+        self.assertEqual(pages[1].getpixel((500, 780)), (255, 0, 0, 255))
+        self.assertEqual(pages[2].getpixel((500, 780)), (0, 0, 255, 255))
+        self.assertIs(themes.carousel(shell, [None]*3, 'night-air', 0), shell)
+
+    def test_playlist_cycle_is_only_for_device_copy(self):
+        db = s.SYSTEMS['NES'][0]
+        rel = 'playlists/' + db + '.lpl'
+        path = s.ROOT / rel
+        path.parent.mkdir()
+        original = dict(items=[], right_thumbnail_mode=4, left_thumbnail_mode=2)
+        s.atomic_json(path, original)
+        flag = s.STATE / 'theme-art.json'
+        s.atomic_json(flag, dict(carousel=True))
+        copy = s.read_json(s.sync_sources([])[rel], {})
+        self.assertEqual((copy['right_thumbnail_mode'], copy['left_thumbnail_mode']), (0, 1))
+        self.assertEqual(s.read_json(path, {}), original)
+        flag.unlink()
+        self.assertEqual(s.read_json(s.sync_sources([])[rel], {}), original)
+
+    def test_new_snap_refreshes_the_cartridge(self):
+        db = s.SYSTEMS['NES'][0]
+        games = [dict(system='NES', label='game', selected=True)]
+        before = themes.sources(s, games)
+        dest = s.ROOT / 'thumbnails' / db / 'Named_Snaps' / 'game.png'
+        dest.parent.mkdir(parents=True)
+        dest.write_bytes(b'screenshot')
+        self.assertNotEqual(before, themes.sources(s, games))
+
+    def test_preflight_does_not_depend_on_container_tmpfs(self):
+        with patch.object(tempfile, 'tempdir', str(s.STATE / 'no-system-temp')):
+            themes.install(s, self.dav, [(self.icon, b'icon')])
+        self.assertEqual(self.dav.data[self.icon], b'icon')
+        self.assertFalse(list(s.STATE.glob('.xmb-*')))

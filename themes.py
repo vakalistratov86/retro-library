@@ -231,15 +231,83 @@ def thumbnail(pack, game, system, path):
     mask = Image.new('L', (w, h))
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, w-1, h-1), radius=7, fill=255)
     canvas.paste(label, (x, y), mask)
-    output = io.BytesIO()
-    canvas.save(output, 'PNG', compress_level=2)
-    return output.getvalue()
+    return canvas
 
 
-def images(s, pack, root, games):
+def picture_paths(s, system, name):
+    return [s.safe_path(s.ROOT, f'thumbnails/{system}/{kind}/{name}')
+            for kind in ('Named_Snaps', 'Named_Titles', 'Named_Boxarts')]
+
+
+def read_frame(path):
+    if not path.is_file():
+        return None
+    with Image.open(path) as src:
+        if src.width * src.height > 16000000:
+            raise ValueError('Слишком большое изображение для карусели')
+        src.thumbnail((900, 650), Image.Resampling.LANCZOS)
+        return src.convert('RGBA')
+
+
+def carousel(shell, frames, key, page):
+    """Three native XMB preview modes, each a complete standalone PNG."""
+    accent, edge = {
+        'night-air': ('#ffda60', '#201638'), 'sakura': ('#b42d41', '#fff0d9'),
+        'neon-sunset': ('#61faff', '#331037'), 'silent-peaks': ('#ffbd50', '#143e39'),
+        'moon-base': ('#ff8641', '#152434'),
+    }.get(key, ('#ffffff', '#182333'))
+    screen, title, cover = frames
+    if screen is None and title is None:
+        return shell
+    canvas = Image.new('RGBA', (1000, 1152))
+    draw = ImageDraw.Draw(canvas)
+
+    def paste(image, cx, cy, width, height):
+        scale = min(width / image.width, height / image.height)
+        size = (max(1, round(image.width*scale)), max(1, round(image.height*scale)))
+        method = Image.Resampling.NEAREST if scale >= 1.65 else Image.Resampling.LANCZOS
+        img = image.resize(size, method)
+        canvas.alpha_composite(img, (cx - size[0]//2, cy - size[1]//2))
+
+    def tile(image, cx, cy, w, h, focused):
+        if image is None:
+            return
+        x, y = cx-w//2, cy-h//2
+        radius = 4 if key == 'night-air' else 17
+        draw.rounded_rectangle((x-8, y-8, x+w+8, y+h+8), radius, fill=edge,
+                               outline=accent if focused else '#faf0df', width=6 if focused else 4)
+        draw.rectangle((x, y, x+w, y+h), fill='#090b17')
+        paste(image, cx, cy, w, h)
+
+    if page == 0:
+        paste(shell, 500, 399, 932, 834)
+        if title is not None and screen is not None:
+            tile(title, 273, 939, 414, 294, False)
+            tile(screen, 727, 939, 414, 294, True)
+        else:
+            tile(screen or title, 500, 939, 450, 294, True)
+    else:
+        paste(shell, 500, 244, 560, 482)
+        center, side = (screen, title) if page == 1 else (title, screen)
+        tile(side, 138, 792, 240, 178, False)
+        tile(cover, 862, 792, 240, 178, False)
+        tile(center or side, 500, 781, 728, 552, True)
+    for j in range(3):
+        cx = 500 + (j-1)*47
+        width = 16 if j == page else 9
+        draw.rounded_rectangle((cx-width, 1112, cx+width, 1130), 9,
+                               fill=accent if j == page else '#fff1de', outline=edge, width=3)
+    return canvas
+
+
+def images(s, pack, root, games, row):
     for game, system, name, path in artwork(s, games):
-        yield (f'{root}/thumbnails/{system}/Named_Boxarts/{name}',
-               thumbnail(pack, game, system, path))
+        shell = thumbnail(pack, game, system, path)
+        frames = [read_frame(p) for p in picture_paths(s, system, name)]
+        for page, kind in enumerate(('Named_Boxarts', 'Named_Snaps', 'Named_Titles')):
+            output = io.BytesIO()
+            carousel(shell, frames, row['id'], page).save(output, 'PNG', compress_level=2)
+            yield f'{root}/thumbnails/{system}/{kind}/{name}', output.getvalue()
 
 
 def resources(s, row, games, root):
@@ -249,7 +317,7 @@ def resources(s, row, games, root):
         playlist = pack.read('playlist.png')
         for db, *_ in s.SYSTEMS.values():
             yield root + '/wallpapers/' + db + '.png', playlist
-        yield from images(s, pack, root, games)
+        yield from images(s, pack, root, games, row)
         for name in catalog.DEFAULTS['legacy']:
             yield ICONS + '/' + name, pack.read('png/' + name)
 
@@ -259,7 +327,9 @@ def install(s, dav, files):
     folders, planned = {}, []
     ownership = s.read_json(s.STATE / 'theme-owned.json', {})
     count = 0
-    with tempfile.TemporaryDirectory() as tmp:
+    # The read-only TrueNAS deployment has a 64 MiB /tmp. A full library
+    # requires more room for preflight, so stage privately on the state volume.
+    with tempfile.TemporaryDirectory(dir=s.STATE, prefix='.xmb-') as tmp:
         for path, data in files:
             folder_name, name = path.rsplit('/', 1)
             if folder_name not in folders:
@@ -293,15 +363,17 @@ def install(s, dav, files):
 
 
 def sources(s, games):
-    return {f'{db}/{name}': [str(path), path.stat().st_mtime_ns, path.stat().st_size] if path else None
-            for _, db, name, path in artwork(s, games)}
+    def stamp(path):
+        return [path.stat().st_mtime_ns, path.stat().st_size] if path.is_file() else None
+    return {f'{db}/{name}': [stamp(p) for p in picture_paths(s, db, name)]
+            for _, db, name, _ in artwork(s, games)}
 
 
 def sync_art(s, dav, games):
     """Only update cartridges when selection or source artwork changed."""
     state = s.STATE / 'theme-art.json'
     saved = s.read_json(state, {})
-    if not saved:
+    if not saved.get('carousel'):
         return
     row = saved['theme']
     root = BASE if saved.get('slot') == BASE else folder(row)
@@ -313,10 +385,10 @@ def sync_art(s, dav, games):
             return
         selected = [game for game, db, name, _ in artwork(s, games) if db + '/' + name in changed]
         with package(s, row, True) as pack:
-            count = install(s, dav, images(s, pack, root, selected))
-        s.event('Обновлено картриджей: ' + str(count))
+            count = install(s, dav, images(s, pack, root, selected, row))
+        s.event('Обновлено картриджей: ' + str(count // 3))
     if current != saved['files']:
-        s.atomic_json(state, dict(theme=row, files=current, slot=root))
+        s.atomic_json(state, dict(theme=row, files=current, slot=root, carousel=True))
 
 
 def apply(s, dav, current, row, items, cache):
@@ -367,7 +439,8 @@ def apply(s, dav, current, row, items, cache):
     if choice == 'original':
         (s.STATE / 'theme-art.json').unlink(missing_ok=True)
     else:
-        s.atomic_json(s.STATE / 'theme-art.json', dict(theme=row, files=stamps, slot=root))
+        s.atomic_json(s.STATE / 'theme-art.json', dict(theme=row, files=stamps, slot=root, carousel=True))
+    s.wake.set()
     profiles.cache_device(s, {**current, path: desired}, cache.get('active'), cache.get('undo'))
     s.event(('Проверена тема «' + row['name'] + '», файлов: ' + str(count)) if choice != 'original'
             else 'Восстановлено исходное оформление RetroArch')
