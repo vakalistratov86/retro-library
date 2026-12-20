@@ -3,8 +3,8 @@
 ## Archive contents
 
 - `library/`: managed downloads, BIOS, complete NAS playlists and thumbnails.
-- `state/`: metadata, synchronization selection and capture bookkeeping when present.
-- `apple-tv/`: the most recent successfully captured saves, states, core configuration, remaps and exposed `retroarch.cfg`.
+- `state/` holds metadata, game selection and capture bookkeeping when present. Every backup includes the entire saved profile collection in `state/profiles/`, including rollback snapshots, even when the device is unavailable.
+- `apple-tv/` contains the latest successful capture of saves, states, `config/`, `remaps/`, `autoconfig/` and supported root RetroArch configuration files. Fresh capture is enabled by default. Check the timestamp, file count and warnings before relying on an archive.
 - `service/`: available application source/configuration files.
 - `manifest.json`: creation information and a size/SHA-256 entry for every file.
 
@@ -18,7 +18,11 @@ Click **Восстановить** beside an archive, or import a TAR with **З�
 
 Files added after the backup are kept. Service code from an archive is never executed or installed. Device ROMs/BIOS that differ are not silently overwritten by the normal sync. Explicit save restoration first captures current device data; if that fails, restoration aborts before changes. A partial transfer is reported as an error, with its recovery-history path retained.
 
-For offline recovery, keep `restore_backup.py` beside `service.py` and run:
+The restore preview counts profiles and device settings separately. Restoring to the NAS merges the archived game selection and restores profiles by ID. A complete device configuration with a readable main config also becomes a reusable profile when there is no identical snapshot. To apply settings without changing game progress, leave device restoration unchecked and send the desired profile afterwards from **Конфигурации**. The optional device restore transfers saves and settings together. Restart RetroArch afterwards. Earlier archives can only recover files they contain.
+
+Profiles and TAR files can contain credentials. Restrict access to the state directory, web interface and backup media. The archive is unencrypted. Only restore trusted archives.
+
+For offline recovery, use a trusted checkout including `restore_backup.py`, `service.py`, `profiles.py`, `recovery.py` and their dependencies. Run the following command.
 
 ```sh
 python restore_backup.py archive.tar NEW-DIRECTORY

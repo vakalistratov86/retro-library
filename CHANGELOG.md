@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0 — 2026-12-20
+
+- Add a RetroArch configuration screen with named snapshots, file lists, setting comparisons and verified transfers. Save the previous configuration before sending and reject stale comparisons.
+- Include five per-core presets and a combined profile for first-generation Apple TV 4K at 60 Hz. Applying a preset requires confirmation.
+- Back up all profiles, rollback snapshots, controller configuration and game selection. Restore profiles on the NAS independently of game progress on Apple TV.
+- Handle an empty library before the first sync and test interrupted transfers, offline backups and archive recovery.
+
 ## 1.2.0 — 2026-12-19
 
 - Show separate progress bars for selected games and planned files on Apple TV. Resolve nested disc dependencies for game readiness and playlist publication.

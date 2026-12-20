@@ -1,6 +1,9 @@
 *
 !requirements.txt
 !service.py
+!profiles.py
+!profiles.js
+!profiles.css
 !recovery.py
 !metadata.py
 !metadata_corrections.json

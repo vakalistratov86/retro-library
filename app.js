@@ -8,7 +8,12 @@ const states={present:'На Apple TV',missing:'В очереди',update:'Обн
 const pill=s=>'<span class="pill '+escapeHTML(s)+'">'+(states[s]||'Не проверено')+'</span>';
 function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').hidden=true,6500)}
 async function post(url,data={}){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':state.csrf},body:JSON.stringify(data)});const body=await r.json();if(!r.ok)throw Error(body.error||'Ошибка запроса');return body}
-function showView(view){selectedView=view;document.querySelectorAll('.view').forEach(e=>e.hidden=e.id!==view+'-view');document.querySelectorAll('.nav').forEach(e=>e.classList.toggle('active',e.dataset.view===view));const info={library:['Библиотека','Все ваши игры. Всегда под рукой.'],bios:['BIOS и файлы','Полный состав библиотеки и состояние Apple TV.'],backup:['Резервные копии','Сохраните коллекцию на отдельный носитель.'],activity:['Журнал','Добавление файлов, восстановление и резервные копии.']}[view];$('page-title').textContent=info[0];$('page-subtitle').textContent=info[1];renderView()}
+function showView(view){selectedView=view;document.querySelectorAll('.view').forEach(e=>e.hidden=e.id!==view+'-view');document.querySelectorAll('.nav').forEach(e=>e.classList.toggle('active',e.dataset.view===view));const info={profiles:['Конфигурации RetroArch','Сохраняйте настройки на NAS и переключайте профили на Apple TV.'],library:['Библиотека','Все ваши игры. Всегда под рукой.'],bios:['BIOS и файлы','Полный состав библиотеки и состояние Apple TV.'],backup:['Резервные копии','Сохраните коллекцию на отдельный носитель.'],activity:['Журнал','Добавление файлов, восстановление и резервные копии.']}[view];$('page-title').textContent=info[0];$('page-subtitle').textContent=info[1];
+ const config=view==='profiles';
+ document.querySelectorAll('header .header-actions,.stats,#transfer').forEach(el=>el.hidden=config);
+ $('save').hidden=!config;
+ if(config&&state)profileUI.open();
+ renderView()}
 function renderView(){if(!state)return;if(selectedView==='library')renderGames();if(selectedView==='bios')renderFiles();if(selectedView==='backup')renderBackups();if(selectedView==='activity')$('events').innerHTML=state.events.length?state.events.map(e=>'<div class="event"><time>'+date(e.time)+'</time><span>'+escapeHTML(e.message)+'</span></div>').join(''):'Событий пока нет.'}
 function gameState(g){const values=[g.path,...(g.dependencies||[])].map(p=>state.files[p]?.state||'unknown');for(const s of ['conflict','missing','update','unknown'])if(values.includes(s))return s;return 'present'}
 function renderGames(){const query=$('search').value.toLowerCase();const games=state.games.filter(g=>(!selectedSystem||g.system===selectedSystem)&&g.label.toLowerCase().includes(query));$('collection-title').textContent=selectedSystem||'Вся коллекция';$('result-count').textContent=games.length+' игр';$('games').innerHTML=games.length?games.map(g=>'<article class="game"><div class="art '+(g.cover?'':'placeholder')+'">'+(g.cover?'<img loading="lazy" src="/cover/'+encodeURIComponent(g.cover)+'" alt="'+escapeHTML(g.label)+'">':escapeHTML(g.system))+'<span class="system-label">'+escapeHTML(g.system)+'</span></div><div class="game-body"><h3 title="'+escapeHTML(g.label)+'">'+escapeHTML(g.label)+'</h3><div class="game-bottom">'+pill(gameState(g))+(!g.cover?'<button class="cover-button" data-path="'+escapeHTML(g.path)+'" title="Добавить обложку PNG" aria-label="Добавить обложку для '+escapeHTML(g.label)+'">▧</button>':'')+'</div></div></article>').join(''):'<p class="empty">Игры не найдены. Попробуйте другую систему или добавьте ROM.</p>';document.querySelectorAll('.cover-button').forEach(b=>b.onclick=()=>{coverGame=state.games.find(g=>g.path===b.dataset.path);$('cover-input').click()})}
@@ -22,18 +27,18 @@ function renderBackups(){
  $('backup-start').disabled=busy; $('backup-import').disabled=busy;
  const phases={capturing:'Получаем сохранения с Apple TV…',copying:'Создаём архив: '+(b.done||0)+' из '+(b.total||0)+' файлов',verifying:'Сверяем SHA-256 всех файлов архива…',complete:'Готово. Архив проверен и доступен для скачивания.',error:'Ошибка: '+b.error};
  $('backup-progress').textContent=(phases[b.phase]||'')+(b.note?' '+b.note:'');
- $('backup-list').innerHTML=state.backups.map(b=>'<article class="backup-record"><div><strong>'+escapeHTML(b.name)+'</strong><p>'+date(b.created)+' · '+bytes(b.size)+' · SHA-256 проверены</p><p>Сохранения: '+(b.capture?date(b.capture.captured):'не получены')+'</p>'+(b.note?'<p>'+escapeHTML(b.note)+'</p>':'')+'<details><summary>SHA-256 архива</summary><p class="path">'+escapeHTML(b.sha256)+'</p></details></div><div class="backup-actions"><button class="secondary restore-button" data-name="'+escapeHTML(b.name)+'" '+(busy?'disabled':'')+'>Восстановить</button><a class="secondary" href="/api/backup/download?name='+encodeURIComponent(b.name)+'" download>Скачать архив</a></div></article>').join('')||'<p class="muted">Готовых копий пока нет. Создайте первую или загрузите TAR-архив.</p>';
+ $('backup-list').innerHTML=state.backups.map(b=>'<article class="backup-record"><div><strong>'+escapeHTML(b.name)+'</strong><p>'+date(b.created)+' · '+bytes(b.size)+' · SHA-256 проверены</p><p>Профили NAS: '+(b.profiles||0)+' · Файлы настроек Apple TV: '+(b.settings??'—')+'</p><p>Сохранения: '+(b.capture?date(b.capture.captured):'не получены')+'</p>'+(b.note?'<p>'+escapeHTML(b.note)+'</p>':'')+'<details><summary>SHA-256 архива</summary><p class="path">'+escapeHTML(b.sha256)+'</p></details></div><div class="backup-actions"><button class="secondary restore-button" data-name="'+escapeHTML(b.name)+'" '+(busy?'disabled':'')+'>Восстановить</button><a class="secondary" href="/api/backup/download?name='+encodeURIComponent(b.name)+'" download>Скачать архив</a></div></article>').join('')||'<p class="muted">Готовых копий пока нет. Создайте первую или загрузите TAR-архив.</p>';
  document.querySelectorAll('.restore-button').forEach(button=>button.onclick=async()=>{
   try{await post('/api/restore/preview',{name:button.dataset.name});$('restore-saves').checked=false;$('restore-name').textContent=button.dataset.name;$('restore-summary').textContent='Проверяем контрольные суммы архива…';$('restore-confirm').disabled=true;$('restore-progress').textContent='';$('restore-dialog').showModal();setTimeout(refresh,800)}catch(e){toast(e.message)}
  });
- const rp={checking:'Проверяем SHA-256 архива…',verifying:'Повторно проверяем архив перед восстановлением…',importing:'Загружаем архив…',restoring:'Восстанавливаем файлы: '+(r.done||0)+' из '+(r.total||0), 'capturing-current':'Сохраняем текущий прогресс Apple TV перед заменой…','sending-saves':'Возвращаем сохранения и настройки на Apple TV…',complete:'Готово. Восстановлено на NAS: '+(r.restored||0)+'. На Apple TV: '+(r.saves_restored||0)+'.',error:'Ошибка: '+r.error};
+ const rp={checking:'Проверяем SHA-256 архива…',verifying:'Повторно проверяем архив перед восстановлением…',importing:'Загружаем архив…',restoring:'Восстанавливаем файлы: '+(r.done||0)+' из '+(r.total||0), 'capturing-current':'Сохраняем текущий прогресс Apple TV перед заменой…','sending-saves':'Возвращаем сохранения и настройки на Apple TV…',complete:'Готово. Восстановлено на NAS: '+(r.restored||0)+'. Профили NAS: '+(r.profiles||0)+'. На Apple TV: '+(r.saves_restored||0)+'.',error:'Ошибка: '+r.error};
  $('restore-status').textContent=rp[r.phase]||'';
  if($('restore-dialog').open){
   $('restore-confirm').disabled=r.phase!=='ready';
   $('restore-saves').disabled=r.phase!=='ready'||!r.saves;
   if(r.phase==='ready'){
    $('restore-name').textContent=r.name;
-   $('restore-summary').textContent='Добавить: '+r.add+' · Заменить: '+r.replace+' · Без изменений: '+r.unchanged+'. Сохранения и настройки: '+r.saves+' файлов'+(r.capture?' от '+date(r.capture.captured):'')+'.';
+   $('restore-summary').textContent='Добавить: '+r.add+' · Заменить: '+r.replace+' · Без изменений: '+r.unchanged+'. Профили NAS: '+(r.profiles||0)+'. Настройки Apple TV: '+(r.settings||0)+'. Всего с сохранениями: '+r.saves+' файлов'+(r.capture?' от '+date(r.capture.captured):'')+'.';
   }
   $('restore-progress').textContent=(rp[r.phase]||'')+(r.rollback?' Текущие версии: '+r.rollback:'');
  }
@@ -86,7 +91,7 @@ function renderProgress({phase,online,error,checked,progress:p}){
  $('heading').textContent=({offline:'Восстановление приостановлено',scanning:'Проверяем Apple TV',
   blocked:'Восстановление не завершено',done:p?.files_total?'Восстановление завершено':'Нет файлов для восстановления'})[step]||'Восстановление на Apple TV';
  const eta=$('queue-eta');
- if(step==='done')eta.textContent=gameCount(p.games)+' и '+fileCount(p.files)+' на Apple TV';
+ if(step==='done')eta.textContent=p?gameCount(p.games)+' и '+fileCount(p.files)+' на Apple TV':'Ожидаем первую сверку';
  else if(offline)eta.textContent=p?'Данные последней успешной сверки':'Ожидаем подключения';
  else if(failed||step==='blocked')eta.textContent='Интервал проверки · '+state.interval+' с';
  else if(scanning)eta.textContent='Сверяем файлы';
@@ -158,7 +163,9 @@ async function refresh(){
  try{
   const response=await fetch('/api/state');
   if(!response.ok)throw Error('Сервис недоступен');
+  const firstLoad=!state;
   state=await response.json();
+  if(firstLoad&&selectedView==="profiles")profileUI.open();
   revision++;
   $('device-ip').textContent=state.target;
   $('stat-games').textContent=$('nav-count').textContent=state.games.length;

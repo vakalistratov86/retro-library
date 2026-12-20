@@ -1,0 +1,84 @@
+:is(#profiles-view,#modal) button{line-height:1.35}:is(#profiles-view,#modal) button:disabled{cursor:default}
+:is(#profiles-view,#modal) .primary,:is(#profiles-view,#modal) .secondary,:is(#profiles-view,#modal) .row,:is(#profiles-view,#modal) .device,:is(#profiles-view,#modal) .actions,:is(#profiles-view,#modal) .choice,:is(#profiles-view,#modal) .heading button,:is(#profiles-view,#modal) .modes button{display:flex;align-items:center;gap:10px}
+:is(#profiles-view,#modal) .primary,:is(#profiles-view,#modal) .secondary{justify-content:center;white-space:nowrap}
+:is(#profiles-view,#modal) i{display:inline-flex;flex-shrink:0}:is(#profiles-view,#modal) svg{width:18px;height:18px}
+
+:is(#profiles-view,#modal) .panel{padding:0;min-width:0}
+:is(#profiles-view,#modal) .device{padding:23px 27px;gap:28px;display:grid;grid-template-columns:1.1fr 1fr 1fr auto;margin-bottom:24px}
+:is(#profiles-view,#modal) .device h2,:is(#profiles-view,#modal) .list-title h2{font-size:18px;margin:0}
+:is(#profiles-view,#modal) .device .row{gap:16px}
+:is(#profiles-view,#modal) .tile{border-radius:11px;width:52px;height:52px;background:#edf2ff;color:var(--blue);align-items:center;justify-content:center}
+:is(#profiles-view,#modal) .tile svg{width:27px;height:27px}
+:is(#profiles-view,#modal) .online{display:flex;align-items:center;gap:7px;color:#217650;font-size:13px;font-weight:500;margin-top:6px}
+:is(#profiles-view,#modal) .online:before{content:"";width:7px;height:7px;border-radius:100%;background:#20ad72}
+:is(#profiles-view,#modal) .metric{border-left:1px solid var(--line);padding-left:clamp(20px,3vw,54px);min-width:0}
+:is(#profiles-view,#modal) .metric strong,:is(#profiles-view,#modal) .metric small{display:block;overflow-wrap:anywhere}
+:is(#profiles-view,#modal) .metric small{font-size:13px;color:var(--muted);margin-bottom:6px}
+:is(#profiles-view,#modal) .metric strong{font-size:16px;font-weight:600}
+:is(#profiles-view,#modal) .layout{display:grid;grid-template-columns:minmax(320px,30%) 1fr;align-items:start;gap:22px}
+:is(#profiles-view,#modal) .list-title{padding:23px 23px 20px}
+:is(#profiles-view,#modal) .num{font-size:12px;padding:3px 7px;font-weight:600;background:#eff2f7;border-radius:5px;color:#54657f}
+:is(#profiles-view,#modal) #list{padding:0 12px 12px;display:grid;gap:5px}
+:is(#profiles-view,#modal) .choice{background:none;text-align:left;width:100%;padding:17px 12px;min-width:0;gap:13px;border:1px solid transparent;border-radius:8px;color:inherit}
+:is(#profiles-view,#modal) .choice:hover{background:#f7f9fd}
+:is(#profiles-view,#modal) .choice[aria-pressed=true]{background:#f0f4ff;border-color:#94adff;color:#254dd6}
+:is(#profiles-view,#modal) .choice>.tile{height:40px;width:40px;border-radius:8px;background:#f1f4f9;color:#62738c}
+:is(#profiles-view,#modal) .choice>.tile svg{width:21px;height:21px}
+:is(#profiles-view,#modal) .choice[aria-pressed=true] .tile{color:#315aea;background:#dfe8ff}
+:is(#profiles-view,#modal) .choice>div{flex:1;min-width:0}
+:is(#profiles-view,#modal) .choice strong,:is(#profiles-view,#modal) .choice small{display:block;overflow-wrap:anywhere}
+:is(#profiles-view,#modal) .choice strong{font-size:15px;font-weight:600}
+:is(#profiles-view,#modal) .choice small{font-size:13px;color:#69788e;margin-top:6px}
+:is(#profiles-view,#modal) .choice>.chev{color:#95a2b6}:is(#profiles-view,#modal) .choice[aria-pressed=true]>.chev{color:var(--blue)}
+:is(#profiles-view,#modal) .choice .pill{color:#217650;background:#e6f7ee;gap:4px}
+:is(#profiles-view,#modal) .intro{padding:25px 28px 0}
+:is(#profiles-view,#modal) .heading{gap:5px}
+:is(#profiles-view,#modal) .heading h2{flex:1;margin:0;font-size:23px;overflow-wrap:anywhere}
+:is(#profiles-view,#modal) .heading button{border:0;background:transparent;color:#73829a;padding:8px;border-radius:6px}
+:is(#profiles-view,#modal) .heading button:hover{background:#f0f4fc;color:#345cec}
+:is(#profiles-view,#modal) #remove:hover{color:#b53c45}
+:is(#profiles-view,#modal) #description{font-size:14px;line-height:1.5;margin:6px 0 0;overflow-wrap:anywhere}
+:is(#profiles-view,#modal) .modes{padding:8px 28px 0;border-bottom:1px solid var(--line);gap:26px}
+:is(#profiles-view,#modal) .modes button{font-size:14px;font-weight:600;color:#68768a;background:none;padding:17px 0 14px;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;gap:8px}
+:is(#profiles-view,#modal) .modes button[aria-pressed=true]{border-color:var(--blue);color:var(--blue)}
+:is(#profiles-view,#modal) .modes button[aria-pressed=true] span{color:var(--blue);background:#e8eeff}
+:is(#profiles-view,#modal) #details th{font-size:13px;color:#687990;font-weight:500;position:static}
+:is(#profiles-view,#modal) #details th,:is(#profiles-view,#modal) #details td{padding:14px 12px}
+:is(#profiles-view,#modal) #details tr>*:first-child{padding-left:28px;width:43%}
+:is(#profiles-view,#modal) #details td:last-child{font-weight:600;color:#2954dc}
+:is(#profiles-view,#modal) #details .arrow{color:#a1aec2;width:6%;padding:0}
+:is(#profiles-view,#modal) #details td small{display:block;font-size:12px;color:#72829b;margin-top:5px}
+:is(#profiles-view,#modal) #details td strong{font-weight:550}
+:is(#profiles-view,#modal) #details td{line-height:1.32}
+:is(#profiles-view,#modal) .actions{padding:22px 28px;gap:18px;justify-content:space-between;border-top:1px solid var(--line)}
+:is(#profiles-view,#modal) .hint{font-size:13px;color:#60718a;max-width:390px;line-height:1.55}:is(#profiles-view,#modal) .hint i{color:#5477d8}
+:is(#profiles-view,#modal) .empty-state{padding:45px 24px;text-align:center;color:#26794d}
+:is(#profiles-view,#modal) .file{padding:16px 28px;display:flex;gap:12px;align-items:center;border-bottom:1px solid #eef0f6;font-size:14px;overflow-wrap:anywhere}
+:is(#profiles-view,#modal) .file i{color:#8594ac}:is(#profiles-view,#modal) .file small{color:#697a92;margin-left:auto}
+#modal h2{font-size:23px;padding-right:24px}
+#modal p{font-size:14px;line-height:1.6;color:#536379;overflow-wrap:anywhere}
+#modal label{font-size:14px;color:#32425e;font-weight:600;display:block;margin:20px 0 0}
+#modal input,#modal textarea{display:block;font:inherit;font-weight:400;width:100%;border:1px solid #cad4e4;border-radius:7px;color:#25354b;padding:12px;margin-top:8px;resize:vertical}
+#modal .end{justify-content:flex-end;margin-top:25px}
+:is(#profiles-view,#modal) .note{background:#f1f5fd;padding:15px;border-radius:8px}
+
+@media(max-width:1260px){:is(#profiles-view,#modal) .layout{grid-template-columns:minmax(285px,32%) 1fr;gap:16px}:is(#profiles-view,#modal) .device{gap:14px;padding:18px}:is(#profiles-view,#modal) .choice{gap:8px;padding:14px 8px}:is(#profiles-view,#modal) .actions{flex-wrap:wrap}:is(#profiles-view,#modal) .hint{max-width:100%}:is(#profiles-view,#modal) .choice .pill{font-size:10px}:is(#profiles-view,#modal) .device .row{gap:9px}:is(#profiles-view,#modal) .modes{gap:16px}:is(#profiles-view,#modal) .metric{padding-left:16px}:is(#profiles-view,#modal) .device .tile{display:none}}
+@media(max-width:1060px){:is(#profiles-view,#modal) .layout{grid-template-columns:1fr}:is(#profiles-view,#modal) #list{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}:is(#profiles-view,#modal) .choice .tile{display:none}:is(#profiles-view,#modal) .device{grid-template-columns:1fr 1fr auto}:is(#profiles-view,#modal) .device .metric:nth-child(3){display:none}:is(#profiles-view,#modal) .actions{padding:18px}:is(#profiles-view,#modal) .choice .chev{display:none}}
+@media(max-width:760px){:is(#profiles-view,#modal) .device{grid-template-columns:1fr auto;margin-bottom:16px}:is(#profiles-view,#modal) .metric{grid-row:2;grid-column:1/-1;border:0;padding:0;display:flex;gap:8px;align-items:baseline}:is(#profiles-view,#modal) .metric strong{font-size:14px}:is(#profiles-view,#modal) .metric small{margin:0}:is(#profiles-view,#modal) .layout{gap:16px}:is(#profiles-view,#modal) .intro{padding:16px 16px 0}:is(#profiles-view,#modal) .modes{padding:5px 16px 0}:is(#profiles-view,#modal) .modes button{font-size:12px;gap:4px}:is(#profiles-view,#modal) .num{font-size:10px}:is(#profiles-view,#modal) .heading h2{font-size:19px}:is(#profiles-view,#modal) .list-title{padding:15px 19px}:is(#profiles-view,#modal) #list{gap:2px;grid-template-columns:1fr}:is(#profiles-view,#modal) .choice{padding:9px}:is(#profiles-view,#modal) .choice small{margin-top:3px;font-size:11px}:is(#profiles-view,#modal) .choice .tile{display:flex;width:34px;height:34px}:is(#profiles-view,#modal) #details tr>*:first-child{padding-left:14px}:is(#profiles-view,#modal) #details td,:is(#profiles-view,#modal) #details th{font-size:12px;padding:12px 7px}:is(#profiles-view,#modal) #details td small{font-size:11px}:is(#profiles-view,#modal) .actions .primary{width:100%}#modal{padding:22px}:is(#profiles-view,#modal) .file{padding:12px}:is(#profiles-view,#modal) .end{flex-wrap:wrap}}
+
+#save,.nav[data-view=profiles] i{display:flex;align-items:center;gap:10px}
+#save svg,.nav[data-view=profiles] svg{width:17px;height:17px;display:block}
+#profiles-view .online.offline,#modal-error{color:#a65a25}
+#profiles-view .online.offline:before{background:#d88b38}
+#profiles-view #details{max-height:440px;overflow:auto}
+#profiles-view #details th{position:sticky;top:0;z-index:1}
+#profiles-view #details table{table-layout:fixed}
+#profiles-view #list{max-height:670px;overflow:auto;grid-template-columns:minmax(0,1fr)}
+#profiles-view .choice{padding:12px 10px}
+#modal .paths{overflow:auto;max-height:26vh;overflow-wrap:anywhere;line-height:1.75;font-size:13px}
+#modal .close{display:block}
+@media(max-width:1060px){
+ header:has(#save:not([hidden])){flex-wrap:wrap}
+ #profiles-view #list{max-height:250px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+}
+@media(max-width:760px){#profiles-view #list{max-height:215px}.nav[data-view=profiles]{padding-inline:6px}}

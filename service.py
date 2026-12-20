@@ -21,6 +21,7 @@ from urllib.parse import quote, unquote, urlsplit, parse_qs
 import uuid
 import sys
 from recovery import Recovery
+import profiles
 
 metadata_manager = None
 recovery = None
@@ -62,7 +63,10 @@ def read_json(path, default):
 def atomic_json(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + '.tmp')
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), 'utf-8')
+    with tmp.open('w', encoding='utf-8') as stream:
+        if path.name == 'profile-device.json' or path.parent.name == 'profiles':
+            os.chmod(tmp, 0o600)
+        json.dump(data, stream, ensure_ascii=False, indent=2)
     os.replace(tmp, path)
 
 
@@ -413,14 +417,13 @@ def add_playlist_entry(system, name):
 def capture_apple_tv():
     """Capture saves, states and config. A partial capture never replaces the last good one."""
     dav = DAV()
-    dav.listing('')
+    root_entries = dav.listing('')
     temp = STATE / ('capture-' + uuid.uuid4().hex)
-    temp.mkdir()
+    temp.mkdir(mode=0o700)
     count = 0
     try:
-        root_entries = dav.listing('')
         for entry in root_entries:
-            if 'size' in entry and entry['name'] == 'retroarch.cfg':
+            if 'size' in entry and profiles.allowed(entry['name']):
                 dav.remote_hash(entry['name'], temp / entry['name'])
                 count += 1
         def walk(rel, depth=0):
@@ -436,7 +439,7 @@ def capture_apple_tv():
                     count += 1
                 else:
                     walk(child, depth + 1)
-        for root in ('saves', 'states', 'config', 'remaps'):
+        for root in ('saves', 'states', 'config', 'remaps', 'autoconfig'):
             walk(root)
         manifest = {'captured': now(), 'files': count, 'target': TARGET}
         atomic_json(temp / 'capture.json', manifest)
@@ -466,6 +469,9 @@ def backup_destinations():
 
 def backup_files():
     files = [(ROOT / rel, 'library/' + rel) for rel in inventory()]
+    for record in profiles.records(sys.modules[__name__]):
+        name = record['id'] + '.json'
+        files.append((STATE / 'profiles' / name, 'state/profiles/' + name))
     for p in APP.iterdir():
         if p.is_file() and (p.suffix in ('.py', '.html', '.js', '.css', '.json', '.txt', '.md', '.yaml') or p.name == 'Dockerfile'):
             files.append((p, 'service/' + p.name))
@@ -532,6 +538,12 @@ def delete_backup(name):
 
 
 def restore_member(name):
+    if name.startswith('state/profiles/'):
+        if not re.fullmatch(r'state/profiles/[a-f0-9]{32}\.json', name):
+            raise ValueError('Недопустимый путь профиля')
+        return 'profile', name[len('state/'):]
+    if name == 'state/selection.json':
+        return 'selection', 'selection.json'
     if name.startswith('library/'):
         rel = name[len('library/'):]
         safe_path(ROOT, rel)
@@ -543,14 +555,15 @@ def restore_member(name):
         safe_path(STATE, rel)
         if rel == 'capture.json':
             return 'metadata', rel
-        if PurePosixPath(rel).parts[0] not in ('saves', 'states', 'config', 'remaps') and rel != 'retroarch.cfg':
+        if PurePosixPath(rel).parts[0] not in ('saves', 'states', 'config', 'remaps', 'autoconfig') and not profiles.allowed(rel):
             raise ValueError('Недопустимая папка сохранений в архиве')
         return 'apple-tv', rel
     return 'skip', name  # Never restore or execute service code supplied by an archive.
 
 
 def restore_plan(manifest):
-    plan = {'add': 0, 'replace': 0, 'unchanged': 0, 'saves': 0, 'bytes': 0, 'capture': manifest.get('capture')}
+    plan = {'add': 0, 'replace': 0, 'unchanged': 0, 'saves': 0, 'profiles': 0, 'settings': 0,
+            'selection': False, 'bytes': 0, 'capture': manifest.get('capture')}
     for name, item in manifest['files'].items():
         kind, rel = restore_member(name)
         if kind == 'library':
@@ -564,7 +577,15 @@ def restore_plan(manifest):
                 plan['bytes'] += item['size']
         elif kind == 'apple-tv':
             plan['saves'] += 1
+            if profiles.allowed(rel):
+                plan['settings'] += 1
             plan['bytes'] += item['size']
+        elif kind in ('profile', 'selection'):
+            if item['size'] > 2 * profiles.MAX_TOTAL:
+                raise ValueError('Слишком большой файл настроек в копии')
+            plan['profiles'] += kind == 'profile'
+            plan['selection'] |= kind == 'selection'
+            plan['bytes'] += item['size'] * 2
     return plan
 
 
@@ -596,52 +617,72 @@ def restore_backup(name, restore_saves=False):
             plan = restore_plan(manifest)
             if shutil.disk_usage(ROOT).free < plan['bytes'] + 100 * 1024**2 or shutil.disk_usage(STATE).free < plan['bytes'] + 100 * 1024**2:
                 raise ValueError('Недостаточно места для восстановления и сохранения текущих версий')
-            staging.mkdir()
+            staging.mkdir(mode=0o700)
             # Stage data only. Code and deployment settings from the archive are not applied.
             with tarfile.open(path) as archive:
                 for member in archive:
                     kind, rel = restore_member(member.name)
-                    if kind not in ('library', 'apple-tv'):
+                    if kind not in ('library', 'apple-tv', 'profile', 'selection'):
                         continue
                     target = safe_path(staging, kind + '/' + rel)
                     target.parent.mkdir(parents=True, exist_ok=True)
                     with archive.extractfile(member) as source, target.open('xb') as output:
                         shutil.copyfileobj(source, output)
+                    if kind == 'profile':
+                        profiles.validate(read_json(target, {}), target.stem)
+                    if kind == 'selection':
+                        selection = read_json(target, {})
+                        if not isinstance(selection, dict) or any(not isinstance(v, bool) for v in selection.values()):
+                            raise ValueError('Некорректный выбор игр')
+                        for selected_path in selection:
+                            safe_path(ROOT, selected_path)
             if restore_saves and plan['saves']:
                 status['restore']['phase'] = 'capturing-current'
                 capture_apple_tv()  # Required rollback copy: failure aborts before any changes.
-            history.mkdir(parents=True)
+            history.mkdir(mode=0o700, parents=True)
             journal = {'archive': name, 'started': now(), 'changed': [], 'apple_tv': [], 'rollback': str(history)}
             atomic_json(history / 'restore.json', journal)
-            status['restore'].update(phase='restoring', total=plan['add'] + plan['replace'], done=0)
+            status['restore'].update(phase='restoring', total=plan['add'] + plan['replace'] + plan['profiles'] + int(plan['selection']), done=0)
             for member, info in manifest['files'].items():
                 kind, rel = restore_member(member)
-                if kind != 'library':
+                if kind not in ('library', 'profile', 'selection'):
                     continue
-                dest = safe_path(ROOT, rel)
-                if dest.exists() and digest(dest) == info['sha256']:
+                dest = safe_path(ROOT if kind == 'library' else STATE, rel)
+                if kind == 'library' and dest.exists() and digest(dest) == info['sha256']:
                     continue
                 if dest.exists():
-                    old = safe_path(history, 'library/' + rel)
+                    old = safe_path(history, member)
                     old.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(dest, old)
-                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.parent.mkdir(mode=0o700 if kind == 'profile' else 0o755, parents=True, exist_ok=True)
                 temp = dest.with_name('.restore-' + uuid.uuid4().hex)
                 try:
-                    shutil.copyfile(staging / 'library' / rel, temp)
+                    if kind == 'selection':
+                        # Keep selections for titles added after this backup.
+                        current_selection = read_json(dest, {})
+                        current_selection.update(selection)
+                        temp.write_text(json.dumps(current_selection), 'utf-8')
+                    elif kind == 'profile':
+                        with temp.open('xb') as output, (staging / kind / rel).open('rb') as source:
+                            os.chmod(temp, 0o600)
+                            shutil.copyfileobj(source, output)
+                    else:
+                        shutil.copyfile(staging / kind / rel, temp)
                     os.replace(temp, dest)
                 finally:
                     temp.unlink(missing_ok=True)
-                journal['changed'].append(rel)
+                journal['changed'].append(rel if kind == 'library' else member)
                 atomic_json(history / 'restore.json', journal)
                 status['restore']['done'] = len(journal['changed'])
             capture_dir = staging / 'apple-tv'
             if capture_dir.exists():
                 restored_capture = STATE / 'captures' / ('restored-' + uuid.uuid4().hex)
                 restored_capture.parent.mkdir(exist_ok=True)
+                os.chmod(capture_dir, 0o700)
                 os.replace(capture_dir, restored_capture)
                 archived_capture = manifest.get('capture') or {'captured': manifest['created'], 'files': plan['saves']}
                 atomic_json(restored_capture / 'capture.json', archived_capture)
+                profiles.import_capture(sys.modules[__name__], restored_capture, archived_capture.get('captured', manifest['created']))
                 journal['restored_capture'] = str(restored_capture)
                 if restore_saves:
                     status['restore']['phase'] = 'sending-saves'
@@ -670,6 +711,7 @@ def restore_backup(name, restore_saves=False):
             journal['finished'] = now()
             atomic_json(history / 'restore.json', journal)
             status['restore'] = {'phase': 'complete', 'name': name, 'restored': len(journal['changed']), 'saves_restored': len(journal['apple_tv']), 'saved_capture': plan['saves'], 'rollback': str(history), 'finished': now()}
+            status['restore'].update(profiles=plan['profiles'], settings=plan['settings'])
             atomic_json(STATE / 'last-restore.json', status['restore'])
         event(f'Восстановление завершено: {len(journal["changed"])} файлов NAS, {len(journal["apple_tv"])} файлов Apple TV')
         wake.set()
@@ -696,9 +738,11 @@ def make_backup(destination, capture=True):
             try:
                 capture_apple_tv()
             except Exception as exc:
-                capture_note = 'Свежие сохранения не получены: ' + str(exc)
+                capture_note = 'Свежие сохранения и настройки не получены: ' + str(exc)
         with lock:
             files = backup_files()
+            profile_count = sum(key.startswith('state/profiles/') for _, key in files)
+            setting_count = sum(key.startswith('apple-tv/') and profiles.allowed(key[9:]) for _, key in files)
             size = sum(p.stat().st_size for p, _ in files)
             base = Path(targets[destination]['path'])
             if shutil.disk_usage(base).free < size + 100 * 1024 * 1024:
@@ -709,6 +753,7 @@ def make_backup(destination, capture=True):
             status['backup'].update(phase='copying', total=len(files), done=0, note=capture_note)
             try:
                 with tarfile.open(partial, 'w', format=tarfile.PAX_FORMAT) as archive:
+                    os.chmod(partial, 0o600)
                     for i, (p, arcname) in enumerate(files):
                         manifest['files'][arcname] = {'size': p.stat().st_size, 'sha256': digest(p)}
                         archive.add(p, arcname=arcname, recursive=False)
@@ -720,7 +765,7 @@ def make_backup(destination, capture=True):
                 status['backup']['phase'] = 'verifying'
                 verify_archive(partial)
                 os.replace(partial, base / name)
-                record = {'name': name, 'destination': destination, 'created': now(), 'size': (base / name).stat().st_size, 'verified': True, 'capture': manifest['capture'], 'note': capture_note, 'sha256': digest(base / name)}
+                record = {'name': name, 'destination': destination, 'created': now(), 'size': (base / name).stat().st_size, 'verified': True, 'capture': manifest['capture'], 'note': capture_note, 'sha256': digest(base / name), 'profiles': profile_count, 'settings': setting_count}
                 history = read_json(STATE / 'backups.json', [])
                 atomic_json(STATE / 'backups.json', [record] + history)
                 status['backup'] = {'phase': 'complete', **record}
@@ -796,7 +841,7 @@ class Handler(BaseHTTPRequestHandler):
             elif parsed.path == '/api/progress':
                 self.json(progress_snapshot())
             elif parsed.path == '/health':
-                self.json({'ok': True, 'version': '1.2.0'})
+                self.json({'ok': True, 'version': '1.3.0'})
             elif parsed.path == '/api/backup/download':
                 name = parse_qs(parsed.query).get('name', [''])[0]
                 self.send_file(backup_path(name), True)
@@ -805,7 +850,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not rel.startswith('thumbnails/') or not rel.endswith('.png'):
                     raise ValueError('Недопустимый путь')
                 self.send_file(safe_path(ROOT, rel))
-            elif parsed.path in ('/', '/app.js', '/library.js', '/style.css'):
+            elif parsed.path in ('/', '/app.js', '/library.js', '/style.css', '/profiles.js', '/profiles.css'):
                 p = APP / ('index.html' if parsed.path == '/' else parsed.path[1:])
                 self.send_bytes(200, p.read_bytes(), mimetypes.guess_type(p.name)[0] + '; charset=utf-8')
             else:
@@ -836,7 +881,9 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 <= length <= (256 * 1024 if parsed.path == '/api/selection' else 4096):
                 raise ValueError('Запрос слишком велик')
             body = json.loads(self.rfile.read(length) or b'{}')
-            if parsed.path == '/api/sync':
+            if parsed.path.startswith('/api/profiles/'):
+                self.json(profiles.handle(sys.modules[__name__], parsed.path.split('/')[-1], body))
+            elif parsed.path == '/api/sync':
                 wake.set()
                 self.json({'ok': True})
             elif parsed.path == '/api/selection':
@@ -905,6 +952,7 @@ class Handler(BaseHTTPRequestHandler):
             manifest = verify_archive(temp)
             plan = restore_plan(manifest)
             record = {'name': name, 'destination': 'download', 'created': manifest['created'], 'size': length, 'verified': True, 'capture': manifest.get('capture'), 'note': 'Загружено из внешней резервной копии', 'sha256': digest(temp)}
+            record.update(profiles=plan['profiles'], settings=plan['settings'])
             os.replace(temp, base / name)
             with lock:
                 atomic_json(STATE / 'backups.json', [record] + read_json(STATE / 'backups.json', []))
@@ -1003,6 +1051,7 @@ def main():
     global metadata_manager
     STATE.mkdir(parents=True, exist_ok=True)
     ROOT.mkdir(parents=True, exist_ok=True)
+    profiles.seed(sys.modules[__name__])
     status['restore'] = read_json(STATE / 'last-restore.json', {})
     if os.getenv('METADATA_ENABLED', 'true').lower() == 'true':
         from metadata import MetadataManager

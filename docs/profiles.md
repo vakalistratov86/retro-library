@@ -1,0 +1,32 @@
+# RetroArch profiles for Apple TV
+
+Open **Конфигурации** with RetroArch running in the foreground. Close the game and save any in-memory changes in RetroArch first. The web server can only read settings that RetroArch has written to disk.
+
+## Save, compare and send
+
+- **Сохранить с Apple TV** creates a named NAS snapshot. Save one before experimenting. Edit the name or description with the pencil button. Deleting a profile on the NAS leaves the device unchanged.
+- Choose a profile and use **Обновить** for a fresh comparison. **Отличия от Apple TV** shows changed settings, with unrecognized keys summarized by count to avoid displaying sensitive values. **Состав профиля** lists files. The device label reflects a file comparison and cannot tell which settings are loaded in memory.
+- **Отправить на Apple TV** previews the affected paths. Confirm only after closing the game. The server rechecks the source profile and target files, saves the previous configuration, uploads via WebDAV and verifies the result. Restart RetroArch, load the game again and check the active core.
+- **Вернуть предыдущие настройки** opens a new comparison and confirmation. A network failure can leave some files changed. Reconnect, refresh and select the snapshot named **До замены** to recover. Changes are verified per file, with no atomic multi-file transaction.
+
+Snapshots include supported settings in `config/`, `remaps/`, `autoconfig/` and exposed root `retroarch*` configuration files. Limits are 4,000 files, 8 MiB each and 32 MiB total. Sending a snapshot removes extra core/game overrides ending in `.cfg`, `.opt` or `.rmp` under `config/` and `remaps/` when marked **убрать**. It preserves the main configuration file and additional controller drivers. Changing profiles leaves ROMs, BIOS and saves untouched.
+
+## First-generation Apple TV 4K
+
+These starting points target the [A10X Fusion model](https://support.apple.com/en-us/111929) with a 59.94/60 Hz display. They are tuning choices, with no guaranteed frame rate or latency. The combined profile applies the five rows below in one operation. Presets are installed on the NAS on first startup and require explicit confirmation to send.
+
+| System and core | Preset choices | Audio buffer request |
+| --- | --- | --- |
+| [NES · Nestopia](https://docs.libretro.com/library/nestopia/) | Mono audio, sinc resampling, rate control delta 0.01, stock clock, automatic region, NTSC filter off | 128 ms |
+| [SNES · Snes9x](https://docs.libretro.com/library/snes9x/) | Automatic region, Gaussian interpolation, stock clock, NTSC filter off | 80 ms |
+| [Mega Drive · Genesis Plus GX](https://docs.libretro.com/library/genesis_plus_gx/) | Automatic region, MAME YM2612 synthesis, NTSC filter off | 80 ms |
+| [PlayStation · PCSX ReARMed](https://docs.libretro.com/library/pcsx_rearmed/) | Native resolution, dithering and reverb on, threaded SPU and frameskip off | 96 ms |
+| [DOS · DOSBox Pure](https://docs.libretro.com/library/dosbox_pure/) | Normal CPU core, automatic cycles, 48 kHz audio, 60 Hz output. A separate Future Wars override tries 1,320 cycles for older timing-sensitive software | 96 ms |
+
+The presets request [VSync and synchronized audio](https://docs.libretro.com/guides/optimal-vsync/) at 48 kHz. They disable shaders, frame delay, rewind, run-ahead and preemptive frames to reduce processing overhead. Larger audio buffers can reduce underruns at the cost of higher latency. The DOS output rate does not change the original animation rate. Cycle requirements vary by game. Test a representative scene, compare with the saved snapshot and revert if responsiveness gets worse.
+
+Presets target [core overrides](https://docs.libretro.com/guides/overrides/) and core options. They also update matching keys in existing game-specific overrides for those cores. The DOS preset includes a dedicated `Future Wars.opt` even if that game is absent. Unrelated options, controller mappings and global driver choices are preserved. Other core versions can ignore settings or use different directory names. An unchanged configuration after restart can indicate that the app rewrote its files on exit.
+
+## Privacy and recovery
+
+Keep the UI on a trusted LAN. Treat the state directory and [backup archives](backup-recovery.md) as private. They can contain credentials. Snapshots are encoded for portability without encryption. All profiles, including rollback copies, are backed up independently of device availability. A fresh capture additionally requires RetroArch to be reachable.

@@ -9,6 +9,7 @@ A self-hosted library manager for **RetroArch on Apple TV**, designed for TrueNA
 
 ## Features
 
+- Save multiple RetroArch configurations, compare settings, send a profile and return to the previous configuration. [Six Apple TV 4K presets](docs/profiles.md) cover the five supported systems individually and together.
 - Upload ROMs, BIOS and custom PNG covers from a browser. Supported systems: NES, SNES, Mega Drive / Genesis, PlayStation and DOS.
 - Select individual games, or select/deselect the currently filtered list. Device playlists are generated separately; the NAS keeps the complete collection.
 - Recover missing files when RetroArch is reachable. Uploads are staged, downloaded for SHA-256 verification and then moved to their final destination.
@@ -66,7 +67,7 @@ The browser polls `GET /api/progress` once per second while visible. **Пере�
 | `WEB_PORT` | `30808` | Published UI port |
 | `PUID`, `PGID` | `1000` | Container user/group; match data-directory permissions |
 | `LIBRARY_PATH` | `./data/library` | Persistent ROM/BIOS/playlist/artwork storage |
-| `STATE_PATH` | `./data/state` | Metadata, selection, backups and recovery history |
+| `STATE_PATH` | `./data/state` | Private profiles, metadata, selection, backups and recovery history |
 | `SYNC_INTERVAL` | `60` | Seconds between synchronization passes |
 | `METADATA_ENABLED` | `true` | Background lookup for newly uploaded/unprocessed games |
 
@@ -99,6 +100,7 @@ python -m pip install -r requirements.txt
 python -m unittest -v
 node --check app.js
 node --check library.js
+node --check profiles.js
 ```
 
 Tests cover recovery, overwrite protection, filtered playlists, shared disc dependencies, backup integrity/restoration/deletion, archive import, CSRF/path checks, metadata matching and image conversion. Network providers are mocked in tests; no ROM collection or Apple TV is needed.

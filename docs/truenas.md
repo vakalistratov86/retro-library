@@ -3,13 +3,13 @@
 Use a SCALE release with Docker-based Custom Apps. The initial deployment was tested on 24.10.2.4; screen labels and supported Compose options may differ in newer releases.
 
 1. Create persistent directories/datasets for the library and application state. Set ownership to the UID/GID that will run the container. Do not grant the app a Docker socket or unrestricted access to all pools.
-2. Clone the repository into a dedicated source directory on the NAS and build `retro-library:1.2.0` with `docker build -t retro-library:1.2.0 .`.
+2. Clone the repository into a dedicated source directory on the NAS and build `retro-library:1.3.0` with `docker build -t retro-library:1.3.0 .`.
 3. In **Apps → Discover Apps → Custom App / Install via YAML**, use the example below. Replace all placeholders before installing.
 
 ```yaml
 services:
   retro-library:
-    image: retro-library:1.2.0
+    image: retro-library:1.3.0
     pull_policy: never
     user: "1000:1000"
     restart: unless-stopped

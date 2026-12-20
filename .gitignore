@@ -7,6 +7,14 @@ data/
 library/
 payload/
 state/
+profiles/
+profile-device.json
+profile-presets-*.json
+captures/
+restore-history/
+*.cfg
+*.rmp
+*.opt
 backups/
 metadata-cache/
 *.tar
