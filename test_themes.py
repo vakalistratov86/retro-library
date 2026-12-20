@@ -1,7 +1,9 @@
+import base64
 import hashlib
 import io
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -296,6 +298,16 @@ class ThemeTests(unittest.TestCase):
         self.assertIn('png/Nintendo - Game Boy Advance.png', themes.PLATFORM_ICONS)
         self.assertIn('png/Sega - Dreamcast.png', themes.PLATFORM_ICONS)
         self.assertIn('png/Sony - PlayStation Portable.png', themes.PLATFORM_ICONS)
+
+    def test_cover_badge_ratios_match_bundled_artwork(self):
+        sheet = (s.APP / 'platforms.css').read_text('utf-8')
+        entries = re.findall(r'data-platform="([^"]+)"[^\n]*?--mark-ratio:(\d+)/(\d+);'
+                             r'background-image:url\(data:image/png;base64,([^)]+)\)', sheet)
+        self.assertCountEqual([e[0] for e in entries], catalog.DEFAULTS['platforms'])
+        for name, width, height, data in entries:
+            with self.subTest(platform=name):
+                with Image.open(io.BytesIO(base64.b64decode(data, validate=True))) as image:
+                    self.assertEqual(image.size, (int(width), int(height)))
 
     def test_new_platform_without_shell_preserves_its_art(self):
         info = ('Nintendo - Game Boy', 'gambatte', 'Game Boy', {'.gb'})

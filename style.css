@@ -74,22 +74,20 @@
 .platform-icon{display:inline-grid;place-items:center;vertical-align:middle;flex:none;font-size:13px;font-weight:650;line-height:1.1;max-width:100%;overflow-wrap:anywhere;background:center/contain no-repeat}
 .art{container-type:size}
 .art.placeholder>.platform-icon{width:75%;height:50%}
+/* Compact cover labels. Fit each mark by its native aspect ratio. */
 .system-label{
- position:absolute;z-index:1;pointer-events:none;display:grid;place-items:center;
- left:8px;top:8px;background:#fff;border-radius:7px;box-shadow:0 2px 6px #1520333b,0 0 0 1px #14233a13;
- padding:5px 8px;max-width:75%;min-height:30px;color:#15213a;
+ --mark-width:clamp(18px,17.6px * var(--mark-ratio,3),60px);
+ position:absolute;z-index:1;pointer-events:none;left:7px;top:7px;
+ width:calc(var(--mark-width) + 8px);height:24px;padding:3px 4px;
+ background-color:#fff;background-origin:content-box;border-radius:5px;
+ box-shadow:0 1.5px 4px #17243942,0 0 0 1px #1b293e12;color:#15213a;
 }
 @supports(width:1cqw){
  .system-label{
-  left:max(8px,50% - 50cqh * var(--ratio,2) - 46px);
-  top:max(8px,50% - 50cqw / var(--ratio,.5) - 30px);
+  left:max(7px,50% - 50cqh * var(--ratio,2) - var(--mark-width) * .55 - 4px);
+  top:max(7px,50% - 50cqw / var(--ratio,.5) - 17px);
  }
- .system-label:has([data-platform="DOS"]){left:max(8px,50% - 50cqh * var(--ratio,2) - 32px)}
 }
-.system-label .platform-icon{width:clamp(62px,43cqw,96px);height:27px}
-.system-label [data-platform="DOS"]{width:26px;height:30px}
-.system-label [data-platform="Nintendo - Nintendo Entertainment System"]{width:73px}
-.system-label [data-platform="Sega - Mega Drive - Genesis"]{height:20px}
 #system-tabs{align-items:center;gap:6px;min-width:0}
 #system-tabs button{min-height:46px;display:inline-flex;align-items:center;justify-content:center;flex:none;border:1px solid transparent;border-radius:9px}
 #system-tabs button[data-system]:not([data-system=""]){padding:4px 8px}
@@ -99,4 +97,4 @@
 #system-tabs [data-platform="DOS"]{width:36px}
 #system-tabs [data-platform="Nintendo - Nintendo Entertainment System"]{width:100px}
 @media(max-width:1250px){#system-tabs{gap:3px}#system-tabs button[data-system]:not([data-system=""]){padding:4px}#system-tabs .platform-icon{width:88px;height:34px}}
-@media(max-width:720px){#system-tabs{width:100%}#system-tabs button{min-height:42px}#system-tabs .platform-icon{width:82px;height:30px}.system-label{padding:4px 6px}.system-label .platform-icon{max-width:70px;height:23px}}
+@media(max-width:720px){#system-tabs{width:100%}#system-tabs button{min-height:42px}#system-tabs .platform-icon{width:82px;height:30px}}

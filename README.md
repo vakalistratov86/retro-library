@@ -9,7 +9,7 @@ A self-hosted library manager for **RetroArch on Apple TV**, designed for TrueNA
 
 **Five XMB themes** — Each [theme pack](https://github.com/vakalistratov86/retroarch-themes/releases/tag/v2.1.0) includes a Cyrillic font, 232 icons (including 107 playlist badges), two backgrounds and five system-specific cartridge templates. The NAS adds a local title screen and gameplay frame below the cartridge. Use **Start** to open the fullscreen preview, then the **Search** action (RetroPad X) to cycle the three views. Open **Конфигурации → Каталог тем** to search, filter by style, save favorites and preview a theme before applying it. Retro Library checks the [public catalog](https://github.com/vakalistratov86/retroarch-themes) at startup and every 15 minutes. New entries appear without rebuilding the app. Only a confirmed selection changes the Apple TV. See [setup, offline use and rollback](docs/profiles.md#xmb-themes).
 
-Platform filters use color wordmarks. Game cards place the same marks on white badges over the top-left corner of each cover. The app bundles 107 marks for offline use and matches them by RetroArch database name. Uploads and cartridge templates currently cover the five systems below.
+Platform filters use color wordmarks. Game cards place the same marks on compact white badges at the upper-left corner of each cover. Badges are 24 px tall and adapt to the width of each logo. The app bundles 107 marks for offline use and matches them by RetroArch database name. Uploads and cartridge templates currently cover the five systems below.
 
 ## Features
 

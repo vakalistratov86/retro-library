@@ -16,9 +16,10 @@ function showView(view){selectedView=view;document.querySelectorAll('.view').for
  renderView()}
 function renderView(){if(!state)return;if(selectedView==='library')renderGames();if(selectedView==='bios')renderFiles();if(selectedView==='backup')renderBackups();if(selectedView==='activity')$('events').innerHTML=state.events.length?state.events.map(e=>'<div class="event"><time>'+date(e.time)+'</time><span>'+escapeHTML(e.message)+'</span></div>').join(''):'Событий пока нет.'}
 function gameState(g){const values=[g.path,...(g.dependencies||[])].map(p=>state.files[p]?.state||'unknown');for(const s of ['conflict','missing','update','unknown'])if(values.includes(s))return s;return 'present'}
-function platformIcon(system){
+function platformIcon(system,badge=false){
  const platform=state.platforms?.[system]||system;
- return '<span class="platform-icon" aria-hidden="true" data-platform="'+escapeHTML(platform)+'">'+escapeHTML(system)+'</span>';
+ const attrs=badge?'class="platform-icon system-label" title="'+escapeHTML(system)+'"':'class="platform-icon"';
+ return '<span '+attrs+' aria-hidden="true" data-platform="'+escapeHTML(platform)+'">'+escapeHTML(system)+'</span>';
 }
 function systemTabs(systems){
  const tabs=$('system-tabs');

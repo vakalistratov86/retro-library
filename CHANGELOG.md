@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.2 — 2026-12-20
+
+- Reduce cover badges to 24 px high on desktop and mobile. The NES badge is now 56 × 24 px. All 107 logos scale proportionally and stay anchored to the cover.
+- Keep the platform filters, original artwork and transparent XMB logos unchanged.
+
 ## 1.7.1 — 2026-12-20
 
 - Show platform wordmarks in accessible filters and white badges over game covers. Keep the original artwork intact.

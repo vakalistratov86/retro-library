@@ -3,6 +3,7 @@ import base64
 import json
 from pathlib import Path
 import re
+import struct
 import sys
 
 repo = Path(__file__).resolve().parents[1]
@@ -15,8 +16,10 @@ for name in platforms:
         raise ValueError(name)
     data = (src / 'platforms' / (name + '.png')).read_bytes()
     assert data.startswith(b'\x89PNG\r\n\x1a\n') and len(data) < 65536
+    width, height = struct.unpack('>II', data[16:24])
+    assert width and height
     image = base64.b64encode(data).decode('ascii')
-    css.append(f'.platform-icon[data-platform="{name}"]{{font-size:0;background-image:url(data:image/png;base64,{image})}}')
+    css.append(f'.platform-icon[data-platform="{name}"]{{font-size:0;--mark-ratio:{width}/{height};background-image:url(data:image/png;base64,{image})}}')
 defaults = repo / 'theme_defaults.json'
 doc = json.loads(defaults.read_text('utf-8'))
 rows = json.loads((src / 'catalog.json').read_text('utf-8'))['themes']
