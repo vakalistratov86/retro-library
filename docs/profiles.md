@@ -1,18 +1,22 @@
 # RetroArch profiles for Apple TV
 
-## Night Air
+## XMB themes
 
 Open **Конфигурации → Каталог тем**. Search by name, filter by style or click the star to save a favorite on the NAS. Select a card and use **Предпросмотр** to inspect the design. XMB controls the actual menu layout on the TV. Choose **Выбрать тему → Применить тему** to confirm.
 
 The NAS checks [catalog.json](https://github.com/vakalistratov86/retroarch-themes/blob/main/catalog.json) over HTTPS on startup, every 15 minutes and on **Обновить каталог**. The last valid list and verified PNGs stay available during GitHub outages. New entries following the [catalog format](https://github.com/vakalistratov86/retroarch-themes) require no app rebuild. Refreshing the list leaves the selected theme unchanged.
 
-Night Air uses per-system wallpapers. Other custom entries supply a wallpaper and text color and share Night Air's pixel icons, Cyrillic font and CRT artwork. The first use downloads a SHA-256 pinned [theme package](https://github.com/vakalistratov86/retroarch-themes/releases/tag/v1.0.0) from GitHub. For an offline NAS place the unchanged `night-air-1.0.0.zip` in the state directory. Uncached variant wallpapers and previews require GitHub access. No library content is sent to GitHub.
+The five [XMB packs](https://github.com/vakalistratov86/retroarch-themes/releases/tag/v2.0.0) each contain their own font, 130 icons, main menu and playlist backgrounds and five cartridge templates. The NAS verifies the release ZIP against the catalog SHA-256, checks its contents and keeps it under `theme-packs/<sha256>.zip` in the state directory. Uncached releases and previews require GitHub access. The NAS never uploads game content to GitHub.
 
-The switch targets the default tvOS asset directory and uses the XMB Custom icon slot. An existing custom set or conflicting files will stop installation. Private thumbnails for selected games use the playlists' right-hand box art slot. Automatic thumbnail downloads are disabled while the private directory is selected. Use **Проверить файлы** to regenerate artwork after adding games or clearing the tvOS cache. A full profile snapshot may also switch the theme.
+For each selected game, the NAS uses box art, then title art, then a screenshot or a text label. NES, SNES and Mega Drive use different cartridges, PlayStation uses a stylized disc-inspired cartridge and DOS uses a floppy disk. A sync updates cartridges when their selection or local artwork changes.
+
+The switch targets the default tvOS asset directory and uses the XMB Custom icon slot. Retro Library checks for conflicting files before replacing the shared icons. The first upgrade recognizes the original Night Air icons by their hashes. Private thumbnails for selected games use the playlists' right-hand box art slot. Automatic thumbnail downloads are disabled while the private directory is selected. Use **Проверить файлы** to upgrade an older installation or repair a cleared tvOS cache. If a configuration snapshot changes the theme, reapply the matching pack to refresh the shared icon slot.
+
+RetroArch can rewrite the configuration from memory on exit. Save existing changes before switching. If the previous configuration reappears, temporarily turn off "Save Configuration on Quit" in RetroArch before applying the theme. When upgrading the original Night Air installation the service reuses its known asset paths. The old directory name can therefore contain the new font, backgrounds and cartridge art. A reverted configuration may still affect text colors or the default wallpaper.
 
 If offline, **При подключении** queues one attempt using the last saved appearance. Cancel before the transfer starts with **Отменить установку**. Close any running game and keep RetroArch open in the main menu. Check **Журнал**, then restart RetroArch. If the device or appearance changed, refresh and apply again manually.
 
-**Исходная → Вернуть исходную** restores only the affected keys from the protected rollback snapshot. It leaves artwork on disk for reuse.
+**Вернуть исходную** next to the gallery button restores only the affected keys from the protected rollback snapshot. It leaves artwork on disk for reuse.
 
 Open **Конфигурации** with RetroArch running in the foreground. Close the game and save any in-memory changes in RetroArch first. The web server can only read settings that RetroArch has written to disk.
 

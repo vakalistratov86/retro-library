@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.1 — 2026-12-20
+
+- Install five independent [XMB packs](https://github.com/vakalistratov86/retroarch-themes/releases/tag/v2.0.0) with Cyrillic fonts, console icons and system-specific cartridge artwork. Move the original appearance action outside the gallery.
+- Verify and cache versioned ZIPs from the public GitHub catalog. Check the existing Custom icons before switching and preserve personal changes.
+- Render labels locally for selected games and refresh them when selection or artwork changes. Keep the original box art and the protected appearance snapshot.
+
 ## 1.5.0 — 2026-12-20
 
 - Browse XMB themes six at a time with search, style filters, shared favorites, larger previews and a marker for the active theme.

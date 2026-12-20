@@ -1,7 +1,8 @@
-"""Read the public XMB index. Remote entries may supply only text, colors and PNGs."""
+"""Read the public XMB index. Verified packs are fetched from versioned GitHub releases."""
 import hashlib
 import io
 import json
+from pathlib import Path
 import re
 import threading
 import time
@@ -14,8 +15,9 @@ import profiles
 SOURCE = 'https://raw.githubusercontent.com/vakalistratov86/retroarch-themes/main/'
 SLUG = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
 HASH = re.compile(r'[a-f0-9]{64}')
-BUILTIN = [{'id': 'original', 'name': 'Исходная', 'style': 'Стандартная'},
-           {'id': 'night-air', 'name': 'Ночной эфир', 'style': 'Пиксельная'}]
+DEFAULTS = json.loads(Path(__file__).with_name('theme_defaults.json').read_text('utf-8'))
+BUILTIN = DEFAULTS['themes']
+ORIGINAL = dict(id='original', name='Исходная', style='Стандартная')
 _update = threading.Lock()
 _stars = threading.Lock()
 _files = [threading.Lock() for _ in range(16)]
@@ -23,34 +25,32 @@ _files = [threading.Lock() for _ in range(16)]
 
 def validate(doc):
     rows = doc.get('themes') if isinstance(doc, dict) else None
-    if not isinstance(rows, list) or doc.get('schema') != 1 or not 2 <= len(rows) <= 1000:
+    if not isinstance(rows, list) or doc.get('schema') != 2 or not 1 <= len(rows) <= 1000:
         raise ValueError('Неизвестный формат каталога')
     ids = set()
     for row in rows:
         key = row.get('id') if isinstance(row, dict) else None
         if not isinstance(key, str) or not SLUG.fullmatch(key) or len(key) > 48 or key in ids:
             raise ValueError('Ошибка идентификатора темы')
-        ids.add(key)
-        fields = {'id', 'name', 'style', 'preview'}
-        if key not in ('original', 'night-air'):
-            fields.update(('color', 'wallpaper'))
-            if not isinstance(row.get('color'), str) or not re.fullmatch('[a-fA-F0-9]{6}', row['color']):
-                raise ValueError('Некорректный цвет текста')
+        fields = {'id', 'name', 'style', 'preview', 'color', 'release', 'pack', 'font'}
         if set(row) != fields or any(not isinstance(v, str) or not v.strip() or len(v) > 80
                                      or not v.isprintable() for v in row.values()):
             raise ValueError('Неизвестные данные в каталоге')
-        if not HASH.fullmatch(row['preview']) or not HASH.fullmatch(row.get('wallpaper', row['preview'])):
-            raise ValueError('Некорректная контрольная сумма')
-    if not {'original', 'night-air'} <= ids:
-        raise ValueError('В каталоге нет базовых тем')
+        if (key == 'original' or not HASH.fullmatch(row['preview']) or not HASH.fullmatch(row['pack'])
+                or not re.fullmatch('[a-fA-F0-9]{6}', row['color'])
+                or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', row['release'])):
+            raise ValueError('Некорректная запись темы')
+        ids.add(key)
     return rows
 
 
 def cached(s):
-    return s.read_json(s.STATE / 'theme-catalog.json', {'themes': BUILTIN})
+    return s.read_json(s.STATE / 'theme-index-v2.json', {'themes': BUILTIN})
 
 
 def find(s, key):
+    if key == ORIGINAL['id']:
+        return ORIGINAL
     for item in cached(s)['themes']:
         if item['id'] == key:
             return item
@@ -67,13 +67,13 @@ def fetch(path, limit):
 
 def asset(s, item, kind):
     key, digest = item['id'], item[kind]
-    if kind not in ('preview', 'wallpaper') or not SLUG.fullmatch(key) or not HASH.fullmatch(digest):
+    if kind != 'preview' or not SLUG.fullmatch(key) or not HASH.fullmatch(digest):
         raise ValueError('Неверный ресурс')
     path = s.STATE / 'theme-assets' / (digest + '.png')
     with _files[int(digest[0], 16)]:
         if path.is_file() and s.digest(path) == digest:
             return path
-        raw = fetch(f'catalog/{key}/{kind}-{digest}.png', (2 if kind == 'preview' else 8) * 1024**2)
+        raw = fetch(f'catalog/{key}/{kind}-{digest}.png', 2 * 1024**2)
         if hashlib.sha256(raw).hexdigest() != digest:
             raise ValueError('Контрольная сумма изображения не совпадает')
         with Image.open(io.BytesIO(raw), formats=['PNG']) as image:
@@ -105,7 +105,7 @@ def favorite(s, body):
 def public(s):
     catalog = cached(s)
     return dict(catalog, themes=[dict(item, version=profiles.version(item)) for item in catalog['themes']],
-                favorites=favorites(s), updating=_update.locked())
+                favorites=sorted(set(favorites(s)) & {t['id'] for t in catalog['themes']}), updating=_update.locked())
 
 
 def refresh(s):
@@ -118,7 +118,7 @@ def refresh(s):
         except Exception as exc:
             result = dict(cached(s), error='Нет обновления с GitHub. Показываем сохранённые темы.')
             s.event('Каталог тем: ' + str(exc))
-        s.atomic_json(s.STATE / 'theme-catalog.json', result)
+        s.atomic_json(s.STATE / 'theme-index-v2.json', result)
         if not result['error']:
             # Cache previews separately so a single missing image cannot hide the entire list.
             def warm(row):

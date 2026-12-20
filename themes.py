@@ -1,7 +1,7 @@
-"""Install shared XMB assets and a selected, verified catalog wallpaper."""
+"""Install versioned XMB packs and render private cartridge labels on the NAS."""
 import hashlib
-from itertools import chain
 import io
+import json
 import re
 from pathlib import Path
 import tempfile
@@ -9,14 +9,12 @@ import time
 import urllib.request
 import zipfile
 
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 import profiles
 import theme_catalog as catalog
 
-PACK = 'night-air-1.0.0.zip'
-URL = 'https://github.com/vakalistratov86/retroarch-themes/releases/download/v1.0.0/' + PACK
-SHA256 = 'eee3b3a430a5f98149cc2c229da2ce6f10d50d9cf7409289f6e8ba52d02f5024'
+RELEASES = 'https://github.com/vakalistratov86/retroarch-themes/releases/download'
 BASE = 'downloads/RetroLibrary/night-air-v1'
 ROOT = '~/Library/Caches/RetroArch/'
 ART = ROOT + BASE + '/'
@@ -37,15 +35,30 @@ def config(files):
     return 'config/retroarch.cfg' if 'config/retroarch.cfg' in files else 'retroarch.cfg'
 
 
-def active(files):
+def active(files, s=None):
     if not files:
         return None
     opts = profiles.parse(files[config(files)])
+    # tvOS can rewrite the previous config on suspension. For upgraded installations
+    # the old paths remain valid, and the last verified pack identifies the active slot.
+    if s and uses_slot(opts):
+        installed = s.read_json(s.STATE / 'theme-art.json', {})
+        if installed.get('slot') == BASE:
+            return installed['theme']['id']
+    edition = re.search(r'downloads/RetroLibrary/xmb/([a-z0-9-]+)/[a-f0-9]{16}/menu\.png$', opts.get('menu_wallpaper', ''))
+    if edition:
+        return edition[1]
     look = re.search(re.escape(BASE) + r'/looks/([a-z0-9-]+)/[a-f0-9]{64}\.png$', opts.get('menu_wallpaper', ''))
     if look:
         return look[1]
     return 'night-air' if any(BASE + '/' in opts.get(k, '') for k in
                               ('menu_wallpaper', 'xmb_font', 'thumbnails_directory')) else 'original'
+
+
+def uses_slot(opts):
+    return (opts.get('xmb_font') == ART + 'font.ttf'
+            and opts.get('thumbnails_directory') == ART + 'thumbnails'
+            and opts.get('menu_wallpaper') in (ART + 'menu.png', SETTINGS['menu_wallpaper']))
 
 
 def baseline(items):
@@ -79,10 +92,8 @@ def queue(s, body):
     files = profiles.decode(cache['files'])
     if body.get('revision') != profiles.fingerprint(files):
         raise ValueError('Обновите сравнение с Apple TV.')
-    with package(s, True):
+    with package(s, row, True):
         pass
-    if 'wallpaper' in row:
-        catalog.asset(s, row, 'wallpaper')
     s.atomic_json(s.STATE / 'theme-request.json',
                   dict(target=s.TARGET, signature=signature(files), created=s.now(), theme=row))
     s.event('«' + row['name'] + '» ожидает подключения RetroArch')
@@ -104,8 +115,9 @@ def run_pending(s, dav):
         profiles.cache_device(s, current, cache.get('active'), cache.get('undo'))
         if signature(current) != job['signature']:
             raise ValueError('Настройки оформления изменились. Примените тему вручную.')
-        # A request queued by 1.4 always referred to Night Air.
-        row = job.get('theme', catalog.BUILTIN[1])
+        row = job.get('theme', {})
+        if not row.get('pack'):
+            raise ValueError('Изменился формат темы. Выберите тему в новом каталоге.')
         apply(s, dav, current, row, profiles.records(s), cache)
         s.event('Перезапустите RetroArch, чтобы увидеть «' + row['name'] + '»')
     except Exception as exc:
@@ -123,96 +135,188 @@ def original(current, saved):
     return profiles.update(''.join(keep).encode(), {k: keys[k] for k in SETTINGS if k in keys})
 
 
-def package(s, download=False):
-    target = s.STATE / PACK
+def folder(row):
+    return f"downloads/RetroLibrary/xmb/{row['id']}/{row['pack'][:16]}"
+
+
+def package(s, row, download=False):
+    catalog.validate(dict(schema=2, themes=[row]))
+    key, release, digest = row['id'], row['release'], row['pack']
+    target = s.STATE / 'theme-packs' / (digest + '.zip')
     if not target.exists() and download:
-        with urllib.request.urlopen(URL, timeout=30) as response:
-            payload = response.read(2 * 1024 * 1024)
-        if hashlib.sha256(payload).hexdigest() != SHA256:
+        url = f'{RELEASES}/v{release}/{key}-{release}.zip'
+        with urllib.request.urlopen(url, timeout=60) as response:
+            payload = response.read(16 * 1024**2 + 1)
+        if len(payload) > 16 * 1024**2 or hashlib.sha256(payload).hexdigest() != digest:
             raise ValueError('Не совпадает контрольная сумма пакета темы')
+        target.parent.mkdir(exist_ok=True)
         temp = target.with_suffix('.partial')
         temp.write_bytes(payload)
         temp.replace(target)
     raw = target.read_bytes()
-    if hashlib.sha256(raw).hexdigest() != SHA256:
-        raise ValueError('Неверная контрольная сумма ' + PACK)
-    return zipfile.ZipFile(io.BytesIO(raw))
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError('Неверная контрольная сумма темы')
+    pack = zipfile.ZipFile(io.BytesIO(raw))
+    try:
+        expected = {'font.ttf', 'OFL.txt', 'labels.json', 'menu.png', 'playlist.png'}
+        expected.update('png/' + name for name in catalog.DEFAULTS['legacy'])
+        expected.update('shells/' + db + '.png' for db, *_ in s.SYSTEMS.values())
+        if set(pack.namelist()) != expected or len(pack.namelist()) != len(expected):
+            raise ValueError('Неполный комплект ресурсов темы')
+        if sum(m.file_size for m in pack.infolist()) > 32 * 1024**2:
+            raise ValueError('Слишком большой пакет')
+        if pack.testzip() or pack.read('font.ttf')[:4] != b'\x00\x01\x00\x00':
+            raise ValueError('Повреждён пакет темы')
+        ImageFont.truetype(io.BytesIO(pack.read('font.ttf')), 28)
+        for name in expected:
+            if name.endswith('.png'):
+                with Image.open(io.BytesIO(pack.read(name)), formats=['PNG']) as img:
+                    if img.width > 3840 or img.height > 2160 or img.is_animated:
+                        raise ValueError('Недопустимый размер изображения темы')
+                    img.load()
+        labels = json.loads(pack.read('labels.json'))
+        for db, *_ in s.SYSTEMS.values():
+            with Image.open(io.BytesIO(pack.read('shells/' + db + '.png'))) as img:
+                x, y, w, h = labels[db]
+                if (not all(type(v) is int for v in (x, y, w, h)) or min(x, y) < 0
+                        or min(w, h) < 64 or x + w > img.width or y + h > img.height):
+                    raise ValueError('Неверная область этикетки')
+        return pack
+    except Exception:
+        pack.close()
+        raise
 
 
-def images(s, frame):
-    """Build private CRT thumbnails for selected games from the user's local artwork."""
-    for game in s.catalog():
+def artwork(s, games):
+    for game in games:
         if not game['selected']:
             continue
         system = s.SYSTEMS[game['system']][0]
         name = s.filename(re.sub(r'[&*/:`"<>?\\|]', '_', game['label']) + '.png')
-        for folder in ('Named_Titles', 'Named_Snaps', 'Named_Boxarts'):
-            path = s.safe_path(s.ROOT, f'thumbnails/{system}/{folder}/{name}')
+        for kind in ('Named_Boxarts', 'Named_Titles', 'Named_Snaps'):
+            path = s.safe_path(s.ROOT, f'thumbnails/{system}/{kind}/{name}')
             if path.is_file():
+                yield game, system, name, path
                 break
         else:
-            continue
+            yield game, system, name, None
+
+
+def thumbnail(pack, game, system, path):
+    with Image.open(io.BytesIO(pack.read(f'shells/{system}.png'))) as src:
+        canvas = src.convert('RGBA')
+    x, y, w, h = json.loads(pack.read('labels.json'))[system]
+    label = Image.new('RGBA', (w, h), '#141325')
+    font = pack.read('font.ttf')
+    if path:
         with Image.open(path) as src:
             if src.width * src.height > 16000000:
                 raise ValueError('Слишком большое изображение для темы')
-            canvas = frame.copy()
-            if folder == 'Named_Boxarts':
-                src.thumbnail((736, 552), Image.Resampling.LANCZOS)
-                canvas.paste(src, ((canvas.width - src.width) // 2, 52 + (552 - src.height) // 2))
-            else:
-                canvas.paste(src.resize((736, 552), Image.Resampling.NEAREST), (72, 52))
-            output = io.BytesIO()
-            canvas.save(output, 'PNG', compress_level=2)
-        # Standard Retro Library playlists select Boxarts on the right, Snaps on the left.
-        # Only the right slot is populated in the private tree, so XMB draws one large TV.
-        yield f'{BASE}/thumbnails/{system}/Named_Boxarts/{name}', output.getvalue()
+            k = min(w / src.width, h / src.height)
+            cover = src.convert('RGBA').resize((max(1, round(src.width*k)), max(1, round(src.height*k))),
+                                               Image.Resampling.LANCZOS)
+        gap = h - cover.height
+        label.alpha_composite(cover, ((w - cover.width)//2, gap))
+    else:
+        gap = h
+    if gap > 40:
+        text = game['system'] if path else game['label']
+        draw = ImageDraw.Draw(label)
+        size = min(45, gap//2)
+        face = ImageFont.truetype(io.BytesIO(font), size)
+        while size > 10 and draw.textlength(text, font=face) > w - 14:
+            size -= 1
+            face = ImageFont.truetype(io.BytesIO(font), size)
+        draw.text((w//2, gap//2), text, fill='#fff4dd', font=face, anchor='mm')
+    mask = Image.new('L', (w, h))
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w-1, h-1), radius=7, fill=255)
+    canvas.paste(label, (x, y), mask)
+    output = io.BytesIO()
+    canvas.save(output, 'PNG', compress_level=2)
+    return output.getvalue()
 
 
-def resources(s):
-    with package(s, True) as pack:
-        for name in sorted(pack.namelist()):
-            if name.endswith('/') or name in ('preview.png', 'frame.png'):
-                continue
-            if name.startswith('png/'):
-                path = ICONS + '/' + s.filename(name[4:])
-            elif name.startswith('wallpapers/') or name in ('font.ttf', 'OFL.txt'):
-                path = BASE + '/' + name
-            else:
-                raise ValueError('Неизвестный ресурс темы')
-            yield path, pack.read(name)
-        with Image.open(io.BytesIO(pack.read('frame.png'))) as frame:
-            yield from images(s, frame.convert('RGBA'))
+def images(s, pack, root, games):
+    for game, system, name, path in artwork(s, games):
+        yield (f'{root}/thumbnails/{system}/Named_Boxarts/{name}',
+               thumbnail(pack, game, system, path))
 
 
-def install(s, dav, extra=()):
-    """Never overwrite foreign icons. Interrupted installs are resumable."""
-    folders = {}
+def resources(s, row, games, root):
+    with package(s, row, True) as pack:
+        for name in ('font.ttf', 'OFL.txt', 'menu.png'):
+            yield root + '/' + name, pack.read(name)
+        playlist = pack.read('playlist.png')
+        for db, *_ in s.SYSTEMS.values():
+            yield root + '/wallpapers/' + db + '.png', playlist
+        yield from images(s, pack, root, games)
+        for name in catalog.DEFAULTS['legacy']:
+            yield ICONS + '/' + name, pack.read('png/' + name)
+
+
+def install(s, dav, files):
+    """Check all conflicts before replacing any shared icon. Remember verified writes."""
+    folders, planned = {}, []
     ownership = s.read_json(s.STATE / 'theme-owned.json', {})
     count = 0
     with tempfile.TemporaryDirectory() as tmp:
-        for path, data in chain(extra, resources(s)):
-            folder, name = path.rsplit('/', 1)
-            if folder not in folders:
-                folders[folder] = {i['name'] for i in dav.listing(folder) or []}
-            exists = name in folders[folder]
+        for path, data in files:
+            folder_name, name = path.rsplit('/', 1)
+            if folder_name not in folders:
+                folders[folder_name] = {i['name'] for i in dav.listing(folder_name) or []}
             digest = hashlib.sha256(data).hexdigest()
-            if exists:
+            count += 1
+            actual = None
+            if name in folders[folder_name]:
                 actual = dav.remote_hash(path)[0]
                 if actual == digest:
-                    count += 1
+                    ownership[path] = digest
                     continue
-                if not path.startswith(BASE + '/thumbnails/') or actual != ownership.get(path):
+                legacy = catalog.DEFAULTS['legacy'].get(name) if folder_name == ICONS else None
+                if path.startswith(BASE + '/'):
+                    legacy = catalog.DEFAULTS['legacy_files'].get(path[len(BASE)+1:])
+                if actual != ownership.get(path) and actual != legacy:
                     raise ValueError('Файл на Apple TV отличается. Замена отменена: ' + path)
             local = Path(tmp) / digest
             local.write_bytes(data)
-            dav.publish(path, local, overwrite=exists)
-            if dav.remote_hash(path)[0] != digest:
+            planned.append((path, local, actual))
+        for path, local, actual in planned:
+            if actual and dav.remote_hash(path)[0] != actual:
+                raise ValueError('Во время передачи изменился файл: ' + path)
+            dav.publish(path, local, overwrite=bool(actual))
+            if dav.remote_hash(path)[0] != local.name:
                 raise RuntimeError('Проверка файла темы не прошла: ' + path)
-            if path.startswith(BASE + '/thumbnails/'):
-                ownership[path] = digest
-                s.atomic_json(s.STATE / 'theme-owned.json', ownership)
-            count += 1
+            ownership[path] = local.name
+            s.atomic_json(s.STATE / 'theme-owned.json', ownership)
+    s.atomic_json(s.STATE / 'theme-owned.json', ownership)
     return count
+
+
+def sources(s, games):
+    return {f'{db}/{name}': [str(path), path.stat().st_mtime_ns, path.stat().st_size] if path else None
+            for _, db, name, path in artwork(s, games)}
+
+
+def sync_art(s, dav, games):
+    """Only update cartridges when selection or source artwork changed."""
+    state = s.STATE / 'theme-art.json'
+    saved = s.read_json(state, {})
+    if not saved:
+        return
+    row = saved['theme']
+    root = BASE if saved.get('slot') == BASE else folder(row)
+    current = sources(s, games)
+    changed = {key for key in current if key not in saved['files'] or saved['files'][key] != current[key]}
+    if changed:
+        files = profiles.read_device(s, dav)
+        if profiles.parse(files[config(files)]).get('thumbnails_directory') != ROOT + root + '/thumbnails':
+            return
+        selected = [game for game, db, name, _ in artwork(s, games) if db + '/' + name in changed]
+        with package(s, row, True) as pack:
+            count = install(s, dav, images(s, pack, root, selected))
+        s.event('Обновлено картриджей: ' + str(count))
+    if current != saved['files']:
+        s.atomic_json(state, dict(theme=row, files=current, slot=root))
 
 
 def apply(s, dav, current, row, items, cache):
@@ -227,17 +331,17 @@ def apply(s, dav, current, row, items, cache):
             raise ValueError('Для темы требуется стандартная папка ресурсов RetroArch на tvOS')
         if existing == 'original' and opts.get('xmb_theme') == '6':
             raise ValueError('В XMB уже выбран другой пользовательский набор значков')
-        settings = SETTINGS.copy()
-        extra = []
-        if choice != 'night-air':
-            png = catalog.asset(s, row, 'wallpaper')
-            rel = f'{BASE}/looks/{choice}/{png.name}'
-            extra.append((rel, png.read_bytes()))
-            settings.update(menu_wallpaper=ROOT + rel, menu_dynamic_wallpaper_enable='false')
-            for channel, value in zip(('red', 'green', 'blue'), bytes.fromhex(row['color'])):
-                settings['menu_font_color_' + channel] = str(value)
+        root = BASE if uses_slot(opts) else folder(row)
+        prefix = ROOT + root + '/'
+        settings = dict(SETTINGS, xmb_font=prefix + 'font.ttf', menu_wallpaper=prefix + 'menu.png',
+                        dynamic_wallpapers_directory=prefix + 'wallpapers', thumbnails_directory=prefix + 'thumbnails',
+                        xmb_shadows_enable='false' if choice == 'sakura' else 'true')
+        for channel, value in zip(('red', 'green', 'blue'), bytes.fromhex(row['color'])):
+            settings['menu_font_color_' + channel] = str(value)
         desired = profiles.update(before, settings)
-        count = install(s, dav, extra)
+        games = s.catalog()
+        stamps = sources(s, games)
+        count = install(s, dav, resources(s, row, games, root))
     elif existing != 'original':
         base = baseline(items)
         if not base:
@@ -260,6 +364,10 @@ def apply(s, dav, current, row, items, cache):
             dav.publish(path, local, overwrite=True)
         if dav.remote_hash(path)[0] != hashlib.sha256(desired).hexdigest():
             raise RuntimeError('Проверка retroarch.cfg не прошла. Исходная копия сохранена на NAS.')
+    if choice == 'original':
+        (s.STATE / 'theme-art.json').unlink(missing_ok=True)
+    else:
+        s.atomic_json(s.STATE / 'theme-art.json', dict(theme=row, files=stamps, slot=root))
     profiles.cache_device(s, {**current, path: desired}, cache.get('active'), cache.get('undo'))
     s.event(('Проверена тема «' + row['name'] + '», файлов: ' + str(count)) if choice != 'original'
             else 'Восстановлено исходное оформление RetroArch')

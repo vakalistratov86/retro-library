@@ -35,7 +35,8 @@ class ThemeTests(unittest.TestCase):
         self.start = profiles.handle(s, 'refresh', {})
 
     def send(self, info, choice='night-air', op='theme'):
-        return profiles.handle(s, op, dict(theme=choice, revision=info['revision']))
+        return profiles.handle(s, op, dict(theme=choice, revision=info['revision'],
+                                          version=profiles.version(catalog.find(s, choice))))
 
     def test_round_trip(self):
         original = dict(self.dav.data)
@@ -62,9 +63,11 @@ class ThemeTests(unittest.TestCase):
         self.assertEqual(self.dav.writes, [])
 
     def test_bad_archive(self):
-        (s.STATE / themes.PACK).write_bytes(b'wrong')
+        row = catalog.BUILTIN[0]
+        (s.STATE / 'theme-packs').mkdir()
+        (s.STATE / 'theme-packs' / (row['pack'] + '.zip')).write_bytes(b'wrong')
         with self.assertRaises(ValueError):
-            themes.package(s)
+            themes.package(s, row)
         self.assertEqual(self.dav.writes, [])
 
     def test_deferred_and_cancel(self):
@@ -99,10 +102,9 @@ class ThemeTests(unittest.TestCase):
         Image.new('RGB', (160, 90), 'navy').save(image, 'PNG')
         raw = image.getvalue()
         digest = hashlib.sha256(raw).hexdigest()
-        rows = [dict(t, preview=digest) for t in catalog.BUILTIN]
-        rows.append(dict(id='ocean', name='Океан', style='Море', preview=digest,
-                         wallpaper=digest, color='aa55ff'))
-        doc = dict(schema=1, themes=rows)
+        rows = [dict(t, preview=digest) for t in catalog.BUILTIN[:2]]
+        rows.append(dict(rows[0], id='ocean', name='Океан', style='Море', color='aa55ff'))
+        doc = dict(schema=2, themes=rows)
         with patch.object(catalog, 'fetch', side_effect=lambda path, _: json.dumps(doc).encode()
                           if path == 'catalog.json' else raw):
             catalog.refresh(s)
@@ -114,15 +116,15 @@ class ThemeTests(unittest.TestCase):
         info = self.send(self.start)
         row = self.load_catalog()
         with self.assertRaises(ValueError):
-            self.send(info, 'ocean')
+            profiles.handle(s, 'theme', dict(theme='ocean', revision=info['revision']))
         changed = self.api_theme(info, row)
         self.assertEqual(changed['theme'], 'ocean')
         self.assertEqual(changed['themeBase'], info['themeBase'])
         cfg = profiles.parse(self.dav.data[self.path])
-        self.assertEqual(cfg['menu_dynamic_wallpaper_enable'], 'false')
+        self.assertEqual(cfg['menu_dynamic_wallpaper_enable'], 'true')
         self.assertEqual(cfg['menu_font_color_red'], '170')
-        self.assertIn('looks/ocean/', cfg['menu_wallpaper'])
-        self.api_theme(changed, catalog.public(s)['themes'][0])
+        self.assertIn('xmb/ocean/', cfg['menu_wallpaper'])
+        self.send(changed, 'original')
         self.assertEqual(self.dav.data[self.path], original)
 
     def api_theme(self, info, item, op='theme'):
@@ -132,7 +134,7 @@ class ThemeTests(unittest.TestCase):
         row = self.load_catalog()
         with patch.object(themes, 'package'):
             self.api_theme(self.start, row, 'theme-queue')
-        (s.STATE / 'theme-catalog.json').unlink()
+        (s.STATE / 'theme-index-v2.json').unlink()
         themes.run_pending(s, self.dav)
         self.assertEqual(themes.active(self.dav.data), 'ocean')
 
@@ -140,7 +142,8 @@ class ThemeTests(unittest.TestCase):
         files = profiles.decode(s.read_json(s.STATE / 'profile-device.json', {})['files'])
         s.atomic_json(s.STATE / 'theme-request.json', dict(target=s.TARGET, signature=themes.signature(files)))
         themes.run_pending(s, self.dav)
-        self.assertEqual(themes.active(self.dav.data), 'night-air')
+        self.assertFalse(self.dav.writes)
+        self.assertFalse(themes.pending(s))
 
     def test_offline_cache_and_favorites(self):
         row = self.load_catalog()
@@ -157,13 +160,58 @@ class ThemeTests(unittest.TestCase):
         self.load_catalog()
         rows = catalog.cached(s)['themes']
         for invalid in [dict(id='../file'), dict(id='original'), dict(url='http://invalid.local/'),
-                        dict(color='bad'), dict(wallpaper='invalid'), dict(name='a\nb')]:
+                        dict(color='bad'), dict(pack='invalid'), dict(release='../bad'), dict(name='a\nb')]:
             with self.assertRaises(ValueError):
-                catalog.validate(dict(schema=1, themes=rows[:2] + [dict(rows[-1], **invalid)]))
+                catalog.validate(dict(schema=2, themes=rows[:2] + [dict(rows[-1], **invalid)]))
 
     def test_corrupt_png_stops_before_upload(self):
         row = self.load_catalog()
         catalog.asset(s, row, 'preview').unlink()
         with patch.object(catalog, 'fetch', return_value=b'wrong'), self.assertRaises(ValueError):
-            self.api_theme(self.start, row)
+            catalog.asset(s, row, 'preview')
         self.assertFalse(self.dav.writes)
+
+    def test_icon_upgrade_and_user_edits(self):
+        themes.install(s, self.dav, [(self.icon, b'first')])
+        themes.install(s, self.dav, [(self.icon, b'second')])
+        self.assertEqual(self.dav.data[self.icon], b'second')
+        self.dav.data[self.icon] = b'personal edit'
+        other = themes.ICONS + '/folder.png'
+        with self.assertRaises(ValueError):
+            themes.install(s, self.dav, [(other, b'new'), (self.icon, b'third')])
+        self.assertNotIn(other, self.dav.data)
+        self.assertEqual(self.dav.data[self.icon], b'personal edit')
+
+    def test_selected_covers_and_placeholder(self):
+        db = s.SYSTEMS['NES'][0]
+        root = s.ROOT / 'thumbnails' / db
+        for kind in ('Named_Boxarts', 'Named_Titles'):
+            (root / kind).mkdir(parents=True)
+            (root / kind / 'game.png').write_bytes(b'art')
+        games = [dict(system='NES', label='game', selected=True),
+                 dict(system='NES', label='empty', selected=True),
+                 dict(system='NES', label='hidden', selected=False)]
+        entries = list(themes.artwork(s, games))
+        self.assertEqual(len(entries), 2)
+        self.assertEqual(entries[0][3].parent.name, 'Named_Boxarts')
+        self.assertIsNone(entries[1][3])
+        self.assertEqual(len(themes.sources(s, games)), 2)
+
+    def test_five_themes_original_is_separate(self):
+        self.assertEqual(len(catalog.public(s)['themes']), 5)
+        self.assertEqual(catalog.find(s, 'original'), catalog.ORIGINAL)
+        with self.assertRaises(ValueError):
+            catalog.find(s, 'amber')
+
+    def test_existing_tvos_paths_survive_config_rewrite(self):
+        path = self.path
+        self.dav.data[path] = profiles.update(self.dav.data[path], themes.SETTINGS)
+        old = dict(self.dav.data)
+        info = profiles.handle(s, 'refresh', {})
+        result = self.send(info, 'neon-sunset')
+        self.assertEqual(result['theme'], 'neon-sunset')
+        self.assertEqual(themes.active(old, s), 'neon-sunset')
+        opts = profiles.parse(self.dav.data[path])
+        self.assertEqual(opts['thumbnails_directory'], themes.ART + 'thumbnails')
+        self.assertEqual(opts['xmb_font'], themes.ART + 'font.ttf')
+        self.assertEqual(themes.active({path: b'menu_driver = "ozone"\n'}, s), 'original')

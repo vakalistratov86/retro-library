@@ -4,7 +4,7 @@ const themeGallery=(()=>{
  let rows=[], favorites=new Set(), choice, page=0, onlyStars=false;
  let device={}, fresh=false, busy=false, loading=false, choose, issue='', checked='';
  const lookup=id=>rows.find(t=>t.id===id);
- const preview=t=>t.preview?'/theme-preview/'+t.id+'?v='+t.preview:t.id==='night-air'?'/night-air.png':'';
+ const preview=t=>t.preview?'/theme-preview/'+t.id+'?v='+t.preview:'';
  const online=()=>fresh&&state?.online;
 
  function picture(img,t){
@@ -19,10 +19,13 @@ const themeGallery=(()=>{
  function status(info,isFresh,working){
   device=info;fresh=isFresh;busy=working;
   const current=lookup(device.theme);
-  $('tname').textContent=current?.name||device.theme||'Нет данных';
+  $('tname').textContent=current?.name||(device.theme==='original'?'Исходная':device.theme||'Нет данных');
   $('tstatus').textContent=device.themeQueued?'Ждёт подключения · '+device.queuedTheme:
     !device.theme?'Обновите данные':online()?'На Apple TV':'При последней проверке';
   $('tstatus').className=device.themeQueued?'waiting':online()?'':'idle';
+  $('theme-restore').hidden=!device.themeBase||device.theme==='original'||device.themeQueued;
+  $('theme-restore').disabled=busy||!online();
+  $('theme-restore').title=online()?'':'Откройте RetroArch и обновите данные Apple TV';
   $('theme-cancel').hidden=!device.themeQueued;
   $('theme-cancel').disabled=busy;
   $('catalog-total').textContent=rows.length||'…';
@@ -31,19 +34,14 @@ const themeGallery=(()=>{
  }
 
  function actions(){
-  const item=lookup(choice),restore=choice==='original',same=device.theme===choice;
-  const disabled=!item||busy||loading||!device.theme||device.themeQueued||
-    (restore&&(same||!online()||!device.themeBase));
+  const item=lookup(choice),same=device.theme===choice;
   for(const id of ['apply','zoomapply']){
-   $(id).disabled=disabled;
+   $(id).disabled=!item||busy||loading||!device.theme||!!device.themeQueued;
    $(id).textContent=device.themeQueued?'В очереди':!item?'Выбрать тему':
-     same&&restore?'Исходная тема':restore?'Вернуть исходную':
      !online()?'При подключении':same?'Проверить файлы':'Выбрать тему';
   }
   $('large').disabled=!item||!preview(item);
-  const note=issue||(device.themeQueued?'В очереди «'+device.queuedTheme+'». Для смены темы отмените установку на вкладке «Конфигурации».':
-    restore&&!same&&!online()?'Для возврата откройте RetroArch и обновите данные Apple TV.':
-    restore&&!same&&!device.themeBase?'Нет снимка исходного оформления.':'');
+  const note=issue||(device.themeQueued?'В очереди «'+device.queuedTheme+'». Для смены темы отмените установку на вкладке «Конфигурации».':'');
   $('g-note').hidden=!note;$('g-note').textContent=note;
  }
 
@@ -91,7 +89,7 @@ const themeGallery=(()=>{
    b.dataset.id=item.id;
    const title=b.querySelector('b');
    title.textContent=title.title=item.name;
-   b.querySelector('small').textContent=item.style;
+   b.querySelector('small').textContent=item.style+' · '+item.font;
    tag.hidden=device.theme!==item.id;
    tag.textContent=online()?'На Apple TV':'При проверке';
    picture(b.querySelector('img'),item);
@@ -168,6 +166,7 @@ const themeGallery=(()=>{
   const item=lookup(choice);
   zoom.close();dialog.close();choose(item);
  }
+ $('theme-restore').onclick=()=>choose({id:'original',name:'Исходная'});
  $('query').oninput=filter;$('style').onchange=filter;
  $('faves').onclick=()=>{onlyStars=!onlyStars;filter()};
  $('large').onclick=showPreview;$('back').onclick=()=>zoom.close();

@@ -292,8 +292,8 @@ def report(s, selected=None):
     baseline = themes.baseline(records_list)
     queued = themes.pending(s)
     return dict(profiles=result, selected=selected, checked=cache.get('checked'),
-                theme=themes.active(current), themeBase=baseline and baseline['id'],
-                themeQueued=bool(queued), queuedTheme=queued.get('theme', themes.catalog.BUILTIN[1])['name'] if queued else '',
+                theme=themes.active(current, s), themeBase=baseline and baseline['id'],
+                themeQueued=bool(queued), queuedTheme=queued.get('theme', themes.catalog.BUILTIN[0])['name'] if queued else '',
                 active=active and active['id'], undo=cache.get('undo'),
                 revision=fingerprint(current) if current else None)
 

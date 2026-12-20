@@ -387,7 +387,9 @@ def scan_once():
         with lock:
             atomic_json(STATE / 'acknowledged.json', acknowledged)
             status.update(phase='idle', current=None, checked=now(), last_success=now())
-        themes.run_pending(sys.modules[__name__], dav)
+        server = sys.modules[__name__]
+        themes.run_pending(server, dav)
+        themes.sync_art(server, dav, games)
     except Exception as exc:
         with lock:
             status.update(online=connected, phase='error' if connected else 'waiting', current=None, error=str(exc), checked=now())
@@ -845,16 +847,13 @@ class Handler(BaseHTTPRequestHandler):
             elif parsed.path == '/api/progress':
                 self.json(progress_snapshot())
             elif parsed.path == '/health':
-                self.json({'ok': True, 'version': '1.5.0'})
+                self.json({'ok': True, 'version': '1.6.1'})
             elif parsed.path == '/api/themes':
                 self.json(theme_catalog.public(sys.modules[__name__]))
             elif parsed.path.startswith('/theme-preview/'):
                 server = sys.modules[__name__]
                 item = theme_catalog.find(server, parsed.path[len('/theme-preview/'):])
                 self.send_file(theme_catalog.asset(server, item, 'preview'))
-            elif parsed.path == '/night-air.png':
-                with themes.package(sys.modules[__name__]) as pack:
-                    self.send_bytes(200, pack.read('preview.png'), 'image/png')
             elif parsed.path == '/api/backup/download':
                 name = parse_qs(parsed.query).get('name', [''])[0]
                 self.send_file(backup_path(name), True)

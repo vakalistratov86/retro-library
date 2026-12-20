@@ -7,7 +7,7 @@ A self-hosted library manager for **RetroArch on Apple TV**, designed for TrueNA
 
 **[Русская инструкция](docs/README.ru.md)** · [TrueNAS installation](docs/truenas.md) · [Backup and recovery](docs/backup-recovery.md) · [Security](SECURITY.md)
 
-**XMB themes** — Open **Конфигурации → Каталог тем** to search, filter by style, save favorites and preview a theme before applying it. Retro Library checks the [public catalog](https://github.com/vakalistratov86/retroarch-themes) at startup and every 15 minutes. New entries appear without rebuilding the app. Only a confirmed selection changes the Apple TV. See [setup, offline use and rollback](docs/profiles.md#night-air).
+**Five XMB themes** — Each [theme pack](https://github.com/vakalistratov86/retroarch-themes/releases/tag/v2.0.0) includes a Cyrillic font, 130 icons, two backgrounds and five system-specific cartridge templates. Covers are composed locally on the NAS. Open **Конфигурации → Каталог тем** to search, filter by style, save favorites and preview a theme before applying it. Retro Library checks the [public catalog](https://github.com/vakalistratov86/retroarch-themes) at startup and every 15 minutes. New entries appear without rebuilding the app. Only a confirmed selection changes the Apple TV. See [setup, offline use and rollback](docs/profiles.md#xmb-themes).
 
 ## Features
 
