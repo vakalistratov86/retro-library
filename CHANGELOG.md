@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.4 — 2026-12-20
+
+- Fit the label to the local cover on the standard NES shell, center art on SNES and Mega Drive, and use an MS-DOS strip beside portrait floppy labels.
+- Regenerate the three XMB views on the next sync without changing the user’s selection or replacing their source images. Existing PlayStation previews need no migration.
+
 ## 1.6.3 — 2026-12-20
 
 - Show locally available titles and gameplay frames under the cartridge. Use the native XMB preview cycle for two larger views.

@@ -202,32 +202,101 @@ def artwork(s, games):
             yield game, system, name, None
 
 
-def thumbnail(pack, game, system, path):
+# Only reshape the recessed plastic on known 976 x 896 templates. Other packs
+# keep their own label coordinates, including future custom layouts.
+def fit_window(canvas, system, window, ratio):
+    x, y, w, h = window
+    if canvas.size != (976, 896):
+        return window
+    if system == 'NES' and window == (382, 92, 364, 570) and .60 <= ratio <= .74:
+        width = min(416, round(h * ratio))
+        left = min(576 - width // 2, 778 - width)
+        # The vent ends at x=344, the outside edge starts at x=792.
+        # Move the recess and its accent stripe together, leaving both intact.
+        box = (x - 16, 54, x + w + 16, 722)
+        patch = canvas.crop(box)
+        if left > x or left + width < x + w:
+            # Extend plain plastic over the old border.
+            canvas.paste(canvas.crop((353, 54, 365, 722)).resize((396, 668)), (366, 54))
+        canvas.paste(patch.resize((width + 32, patch.height), Image.Resampling.LANCZOS),
+                     (left - 16, box[1]))
+        return left, y, width, h
+    if system == 'DOS' and window == (248, 322, 480, 472) and .45 <= ratio <= .855:
+        frame = canvas.crop((228, 304, 748, 839))
+        canvas.paste(frame.resize((520, 549), Image.Resampling.LANCZOS), (228, 290))
+        return x, y - 14, w, h + 14
+    return window
+
+
+def dos_label(cover, size, key):
+    """Fill the unused strip of a portrait floppy label without cropping the art."""
+    w, h = size
+    gap = w - cover.width
+    paper, ink = '#f6efdb', '#161c31'
+    accent = {'night-air': '#d92240', 'sakura': '#a9263b', 'neon-sunset': '#af1771',
+              'silent-peaks': '#18715c', 'moon-base': '#2b55a1'}.get(key, '#d92240')
+    label = Image.new('RGBA', size, paper)
+    draw = ImageDraw.Draw(label)
+    draw.rectangle((gap-5, 0, w-1, h-1), fill=ink)
+    draw.rectangle((0, 0, gap-6, 16), fill=accent)
+    draw.rectangle((0, h-14, gap-6, h-1), fill=accent)
+    for j, color in enumerate(('#eb4329', '#edaa22', '#178f78', '#1974b4')):
+        draw.rectangle((9, 36+j*9, gap-15, 44+j*9), fill=color)
+    mid = (gap-5)//2
+    # Pillow bundles this scalable face even in the minimal NAS container.
+    face = ImageFont.load_default(size=min(77, round((gap-16)*.96)))
+    text = 'MS-DOS'
+    bounds = face.getbbox(text, stroke_width=1)
+    mark = Image.new('RGBA', (bounds[2]-bounds[0], bounds[3]-bounds[1]))
+    ImageDraw.Draw(mark).text((-bounds[0], -bounds[1]), text, font=face,
+                              fill=ink, stroke_width=1, stroke_fill=ink)
+    mark = mark.transpose(Image.Transpose.ROTATE_270)
+    label.alpha_composite(mark, (mid-mark.width//2, 232-mark.height//2))
+    cx, cy = mid, h-65
+    draw.rounded_rectangle((cx-28, cy-28, cx+28, cy+28), 5, outline=ink, width=4)
+    draw.rectangle((cx-16, cy-28, cx+16, cy-11), fill=ink)
+    draw.rectangle((cx+5, cy-25, cx+11, cy-15), fill=paper)
+    draw.rectangle((cx-18, cy, cx+18, cy+27), fill=ink)
+    for offset in (6, 13):
+        draw.rectangle((cx-13, cy+offset, cx+13, cy+offset+2), fill=paper)
+    label.alpha_composite(cover, (gap, 0))
+    return label
+
+
+def thumbnail(pack, game, system, path, key=None):
     with Image.open(io.BytesIO(pack.read(f'shells/{system}.png'))) as src:
         canvas = src.convert('RGBA')
-    x, y, w, h = json.loads(pack.read('labels.json'))[system]
-    label = Image.new('RGBA', (w, h), '#141325')
-    font = pack.read('font.ttf')
+    window = tuple(json.loads(pack.read('labels.json'))[system])
+    platform = game['system']
     if path:
         with Image.open(path) as src:
             if src.width * src.height > 16000000:
                 raise ValueError('Слишком большое изображение для темы')
+            x, y, w, h = fit_window(canvas, platform, window, src.width / src.height)
             k = min(w / src.width, h / src.height)
             cover = src.convert('RGBA').resize((max(1, round(src.width*k)), max(1, round(src.height*k))),
                                                Image.Resampling.LANCZOS)
-        gap = h - cover.height
-        label.alpha_composite(cover, ((w - cover.width)//2, gap))
+        if platform == 'DOS' and (w, h) == (480, 486) and w-cover.width >= 64 and cover.height == h:
+            label = dos_label(cover, (w, h), key)
+        else:
+            # Show the recessed frame through the margins instead of dark filler.
+            x += (w - cover.width)//2
+            y += (h - cover.height)//2
+            w, h = cover.size
+            label = Image.new('RGBA', (w, h), '#141325')
+            label.alpha_composite(cover)
     else:
-        gap = h
-    if gap > 40:
-        text = game['system'] if path else game['label']
+        x, y, w, h = window
+        label = Image.new('RGBA', (w, h), '#141325')
+        text = game['label']
         draw = ImageDraw.Draw(label)
-        size = min(45, gap//2)
+        font = pack.read('font.ttf')
+        size = min(45, h//2)
         face = ImageFont.truetype(io.BytesIO(font), size)
         while size > 10 and draw.textlength(text, font=face) > w - 14:
             size -= 1
             face = ImageFont.truetype(io.BytesIO(font), size)
-        draw.text((w//2, gap//2), text, fill='#fff4dd', font=face, anchor='mm')
+        draw.text((w//2, h//2), text, fill='#fff4dd', font=face, anchor='mm')
     mask = Image.new('L', (w, h))
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, w-1, h-1), radius=7, fill=255)
     canvas.paste(label, (x, y), mask)
@@ -302,7 +371,7 @@ def carousel(shell, frames, key, page):
 
 def images(s, pack, root, games, row):
     for game, system, name, path in artwork(s, games):
-        shell = thumbnail(pack, game, system, path)
+        shell = thumbnail(pack, game, system, path, row['id'])
         frames = [read_frame(p) for p in picture_paths(s, system, name)]
         for page, kind in enumerate(('Named_Boxarts', 'Named_Snaps', 'Named_Titles')):
             output = io.BytesIO()
@@ -365,8 +434,13 @@ def install(s, dav, files):
 def sources(s, games):
     def stamp(path):
         return [path.stat().st_mtime_ns, path.stat().st_size] if path.is_file() else None
-    return {f'{db}/{name}': [stamp(p) for p in picture_paths(s, db, name)]
-            for _, db, name, _ in artwork(s, games)}
+    result = {}
+    for game, db, name, _ in artwork(s, games):
+        stamps = [stamp(p) for p in picture_paths(s, db, name)]
+        if game['system'] != 'PlayStation':
+            stamps.append('fitted-label-v1')
+        result[f'{db}/{name}'] = stamps
+    return result
 
 
 def sync_art(s, dav, games):

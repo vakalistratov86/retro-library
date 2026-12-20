@@ -258,3 +258,29 @@ class ThemeTests(unittest.TestCase):
             themes.install(s, self.dav, [(self.icon, b'icon')])
         self.assertEqual(self.dav.data[self.icon], b'icon')
         self.assertFalse(list(s.STATE.glob('.xmb-*')))
+
+    def test_portrait_labels_and_custom_geometry(self):
+        shell = Image.new('RGBA', (976, 896), 'navy')
+        nes = (382, 92, 364, 570)
+        fitted = themes.fit_window(shell, 'NES', nes, 1536 / 2100)
+        self.assertEqual(fitted[2:], (416, 570))
+        custom = (22, 44, 160, 280)
+        self.assertEqual(themes.fit_window(shell, 'NES', custom, .72), custom)
+        self.assertEqual(themes.fit_window(shell, 'NES', nes, 1.5), nes)
+        for ratio in (512/601, 512/801, 2/3):
+            x, y, w, h = themes.fit_window(shell, 'DOS', (248, 322, 480, 472), ratio)
+            self.assertEqual((x, y, w, h), (248, 308, 480, 486))
+            cover = Image.new('RGBA', (round(h*ratio), h), 'lime')
+            label = themes.dos_label(cover, (w, h), 'sakura')
+            self.assertEqual(label.getpixel((4, 4)), (169, 38, 59, 255))
+            self.assertEqual(label.crop((w-cover.width, 0, w, h)).tobytes(), cover.tobytes())
+
+    def test_upgrade_refreshes_labels_but_keeps_square_discs(self):
+        games = [dict(system=k, label='test', selected=True) for k in s.SYSTEMS]
+        stamps = themes.sources(s, games)
+        for system, (db, *_) in s.SYSTEMS.items():
+            values = stamps[db + '/test.png']
+            if system == 'PlayStation':
+                self.assertEqual(values, [None]*3)
+            else:
+                self.assertEqual(values[-1], 'fitted-label-v1')
