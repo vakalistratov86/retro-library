@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.1 — 2026-12-25
+
+- Show NES, SNES and Mega Drive cartridges in After Credits at a gentle 25° turn. The label and casing share one perspective, with the near right edge larger than the left.
+- Refresh the three views of affected games on the next sync. Keep PlayStation, DOS, other themes and source artwork unchanged.
+
 ## 1.8.0 — 2026-12-25
 
 - Install playlist wallpapers with After Credits. XMB switches scenes as you move between systems. For an existing installation, refresh the catalog and choose **Проверить файлы** once.

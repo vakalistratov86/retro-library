@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
+import cartridges
 import profiles
 import service as s
 import themes
@@ -392,6 +393,95 @@ class ThemeTests(unittest.TestCase):
                 self.assertEqual(values, [None]*3)
             else:
                 self.assertEqual(values[-1], 'fitted-label-v1')
+
+    def render_cover(self, system, window, key='after-credits', size=(976, 896)):
+        db = s.SYSTEMS[system][0]
+        data = archive([('shells/' + db + '.png', png('navy', size)),
+                        ('labels.json', json.dumps({db: window}))])
+        with zipfile.ZipFile(io.BytesIO(data)) as pack:
+            return themes.thumbnail(pack, dict(system=system), db, s.ROOT / 'cover.png', key)
+
+    def test_after_credits_projects_fitted_covers_with_cartridge_depth(self):
+        cover = png('lime', (64, 90))
+        (s.ROOT / 'cover.png').write_bytes(cover)
+        windows = {'NES': (382, 92, 364, 570), 'SNES': (224, 170, 528, 296),
+                   'Mega Drive': (198, 178, 580, 452)}
+        for system, window in windows.items():
+            with self.subTest(system=system):
+                image = self.render_cover(system, window)
+                self.assertEqual((image.mode, image.size), ('RGBA', (976, 896)))
+                self.assertEqual(image.getpixel((0, 0))[3], 0)
+                self.assertEqual(image.getpixel((500, 350)), (0, 255, 0, 255))
+                # The same cover, including the fitted portrait window, must turn with the front.
+                flat = self.render_cover(system, window, 'night-air')
+                original = flat.copy()
+                expected = cartridges.render(flat, system, angle=25)
+                self.assertEqual(image, expected)
+                self.assertEqual(flat, original)
+                # The opaque side continues beyond the blue front, excluding the shadow.
+                row = [image.getpixel((x, 448)) for x in range(image.width)]
+                front = max(x for x, pixel in enumerate(row) if pixel == (0, 0, 128, 255))
+                edge = max(x for x, pixel in enumerate(row) if pixel[3] == 255)
+                self.assertGreater(edge - front, 12)
+        self.assertEqual((s.ROOT / 'cover.png').read_bytes(), cover)
+
+    def test_near_right_side_is_larger_than_the_far_left(self):
+        # These columns cross both full-height shoulders, inside the outline
+        # and clear of any stepped edges. Measure only the front, not its shadow.
+        for system, left, right in [('NES', 251, 685), ('SNES', 90, 837), ('Mega Drive', 178, 792)]:
+            with self.subTest(system=system):
+                _, mask, _ = cartridges.model(system, 25)
+
+                def span(x):
+                    column = mask.crop((x, 0, x+1, mask.height))
+                    return sum(v >= 128 for v in column.get_flattened_data())
+
+                self.assertGreater(span(left), 500)
+                self.assertGreater(span(right), span(left) * 1.08)
+                self.assertLess(span(right), span(left) * 1.2)
+
+        # For the tall NES shell, compare the outer edges down to the steps.
+        # Both edges of the face should converge towards the left.
+        _, mask, _ = cartridges.model('NES', 25)
+        face = mask.point(lambda v: 255 if v >= 128 else 0)
+        left = face.crop((196, 0, 197, mask.height)).getbbox()
+        right = face.crop((754, 0, 755, mask.height)).getbbox()
+        self.assertGreater(left[1], right[1])
+        self.assertLess(left[3], right[3])
+        self.assertGreater(right[3]-right[1], (left[3]-left[1]) * 1.18)
+
+    def test_other_themes_media_and_custom_shells_stay_flat(self):
+        (s.ROOT / 'cover.png').write_bytes(png('lime'))
+        nes = (382, 92, 364, 570)
+        for system, window, key, size in [
+                ('NES', nes, 'sakura', (976, 896)),
+                ('NES', nes, 'after-credits', (800, 700)),
+                ('NES', (80, 90, 190, 280), 'after-credits', (976, 896)),
+                ('PlayStation', (152, 74, 736, 736), 'after-credits', (976, 896)),
+                ('DOS', (248, 322, 480, 472), 'after-credits', (976, 896))]:
+            with self.subTest(system=system, window=window, key=key, size=size):
+                image = self.render_cover(system, window, key, size)
+                x, y, w, h = window
+                self.assertEqual(image.size, size)
+                self.assertEqual(image.getpixel((0, 0)), (0, 0, 128, 255))
+                self.assertEqual(image.getpixel((x+w//2, y+h//2)), (0, 255, 0, 255))
+
+    def test_angle_refresh_only_changes_after_credits_cartridges(self):
+        games = [dict(system=k, label='game', selected=True) for k in s.SYSTEMS]
+        old = themes.sources(s, games)
+        new = themes.sources(s, games, 'after-credits')
+        self.assertEqual(old, themes.sources(s, games, 'sakura'))
+        row = catalog.find(s, 'after-credits')
+        state = s.STATE / 'theme-art.json'
+        s.atomic_json(state, dict(theme=row, files=old, carousel=True))
+        folder = themes.ROOT + themes.folder(row) + '/thumbnails'
+        self.dav.data[self.path] = profiles.update(self.dav.data[self.path], dict(thumbnails_directory=folder))
+        with patch.object(themes, 'package'), patch.object(themes, 'images', return_value=[]) as render:
+            themes.sync_art(s, self.dav, games)
+            self.assertEqual(s.read_json(state, {})['files'], new)
+            themes.sync_art(s, self.dav, games)
+        render.assert_called_once()
+        self.assertCountEqual([g['system'] for g in render.call_args.args[3]], ['NES', 'SNES', 'Mega Drive'])
 
     def test_platform_art_is_available_offline(self):
         sheet = (s.APP / 'platforms.css').read_text('utf-8')

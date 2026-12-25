@@ -12,6 +12,7 @@ import zipfile
 
 from PIL import Image, ImageDraw, ImageFont
 
+import cartridges
 import profiles
 import theme_catalog as catalog
 
@@ -341,6 +342,8 @@ def thumbnail(pack, game, system, path, key=None):
     mask = Image.new('L', (w, h))
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, w-1, h-1), radius=7, fill=255)
     canvas.paste(label, (x, y), mask)
+    if key == 'after-credits' and cartridges.LABELS.get(platform) == window:
+        return cartridges.render(canvas, platform)
     return canvas
 
 
@@ -490,7 +493,7 @@ def install(s, dav, files):
     return count
 
 
-def sources(s, games):
+def sources(s, games, key=None):
     def stamp(path):
         return [path.stat().st_mtime_ns, path.stat().st_size] if path.is_file() else None
     result = {}
@@ -498,6 +501,8 @@ def sources(s, games):
         stamps = [stamp(p) for p in picture_paths(s, db, name)]
         if game['system'] != 'PlayStation':
             stamps.append('fitted-label-v1')
+        if key == 'after-credits' and game['system'] in cartridges.LABELS:
+            stamps.append('perspective-25-v1')
         result[f'{db}/{name}'] = stamps
     return result
 
@@ -510,7 +515,7 @@ def sync_art(s, dav, games):
         return
     row = saved['theme']
     root = BASE if saved.get('slot') == BASE else folder(row)
-    current = sources(s, games)
+    current = sources(s, games, row['id'])
     changed = {key for key in current if key not in saved['files'] or saved['files'][key] != current[key]}
     if changed:
         files = profiles.read_device(s, dav)
@@ -546,7 +551,7 @@ def apply(s, dav, current, row, items, cache):
             settings['menu_font_color_' + channel] = str(value)
         desired = profiles.update(before, settings)
         games = s.catalog()
-        stamps = sources(s, games)
+        stamps = sources(s, games, choice)
         count = install(s, dav, resources(s, row, games, root))
     elif existing != 'original':
         base = baseline(items)
