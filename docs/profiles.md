@@ -14,7 +14,9 @@ For each selected game, the NAS uses box art, then title art, then a screenshot 
 
 The standard NES shell adapts its label width to portrait covers. SNES and Mega Drive artwork is centered. Portrait DOS covers with enough room for a printed spine get an MS-DOS strip in the theme's accent color. The renderer preserves aspect ratios when fitting the label and reads images locally. No game covers are distributed with the application or theme packs.
 
-Since 1.8.1 the NAS projects each fitted After Credits cartridge and its label together at a 25° angle. The nearby right side appears larger than the far left. All three static views use this projection while the screenshots remain straight. On the next sync, only the selected NES, SNES and Mega Drive games in After Credits need new thumbnails. Choose **Проверить файлы** to run the check immediately.
+In After Credits, Retro Library turns each case and its fitted artwork together by 25°. The near right edge appears larger than the far left. Version 1.8.2 extends this view to the DOS floppy and PlayStation jewel case. Their side panels scale to the physical thickness of each case. The title and gameplay frames remain straight in all three views.
+
+After an upgrade from 1.8.1, the next sync refreshes only the selected DOS and PlayStation games in After Credits. Choose **Проверить файлы** to run the check immediately.
 
 With both local sources available, an overview shows the cartridge, title screen and gameplay frame. In [XMB](https://github.com/libretro/RetroArch/blob/v1.22.2/menu/drivers/xmb.c#L5769-L5866) press Start to open the full-screen preview, then Search (RetroPad X) to cycle the overview, gameplay and title views manually. Without either frame the cartridge remains available. Each view is a static PNG. On the TV copy only, the standard playlist slot pair (4, 2) becomes (0, 1) so the primary slot follows XMB and the secondary slot stays off. Other custom pairs remain untouched. Reapply the active theme after an upgrade to populate all three views, then wait for sync and restart RetroArch.
 

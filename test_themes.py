@@ -384,7 +384,7 @@ class ThemeTests(unittest.TestCase):
             self.assertEqual(label.getpixel((4, 4)), (169, 38, 59, 255))
             self.assertEqual(label.crop((w-cover.width, 0, w, h)).tobytes(), cover.tobytes())
 
-    def test_upgrade_refreshes_labels_but_keeps_square_discs(self):
+    def test_default_label_stamps_keep_square_discs(self):
         games = [dict(system=k, label='test', selected=True) for k in s.SYSTEMS]
         stamps = themes.sources(s, games)
         for system, (db, *_) in s.SYSTEMS.items():
@@ -401,11 +401,13 @@ class ThemeTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(data)) as pack:
             return themes.thumbnail(pack, dict(system=system), db, s.ROOT / 'cover.png', key)
 
-    def test_after_credits_projects_fitted_covers_with_cartridge_depth(self):
+    def test_after_credits_projects_fitted_covers_with_media_depth(self):
         cover = png('lime', (64, 90))
         (s.ROOT / 'cover.png').write_bytes(cover)
         windows = {'NES': (382, 92, 364, 570), 'SNES': (224, 170, 528, 296),
-                   'Mega Drive': (198, 178, 580, 452)}
+                   'Mega Drive': (198, 178, 580, 452), 'PlayStation': (152, 74, 736, 736),
+                   'DOS': (248, 322, 480, 472)}
+        rims = {}
         for system, window in windows.items():
             with self.subTest(system=system):
                 image = self.render_cover(system, window)
@@ -422,13 +424,27 @@ class ThemeTests(unittest.TestCase):
                 row = [image.getpixel((x, 448)) for x in range(image.width)]
                 front = max(x for x, pixel in enumerate(row) if pixel == (0, 0, 128, 255))
                 edge = max(x for x, pixel in enumerate(row) if pixel[3] == 255)
-                self.assertGreater(edge - front, 12)
+                rims[system] = edge - front
+                self.assertGreater(rims[system], 3 if system in ('DOS', 'PlayStation') else 12)
+        self.assertEqual(sorted(rims, key=rims.get)[:2], ['DOS', 'PlayStation'])
         self.assertEqual((s.ROOT / 'cover.png').read_bytes(), cover)
+
+    def test_thin_media_keep_physical_depth_and_straight_edges(self):
+        for system, width, thickness in [('DOS', 90, 3.3), ('PlayStation', 142, 10.4)]:
+            with self.subTest(system=system):
+                xs = [x for x, _ in cartridges.SHAPES[system]]
+                self.assertEqual(cartridges.DEPTH[system], round((max(xs)-min(xs))*thickness/width))
+                solid, _, _ = cartridges.model(system, 25)
+                # Stray cartridge grip cuts must not extend beyond the rim.
+                body = solid.getchannel('A').point(lambda v: 255 if v >= 220 else 0)
+                right = body.crop((0, 448, body.width, 449)).getbbox()[2]
+                self.assertEqual(body.crop((0, 250, body.width, 330)).getbbox()[2], right)
 
     def test_near_right_side_is_larger_than_the_far_left(self):
         # These columns cross both full-height shoulders, inside the outline
         # and clear of any stepped edges. Measure only the front, not its shadow.
-        for system, left, right in [('NES', 251, 685), ('SNES', 90, 837), ('Mega Drive', 178, 792)]:
+        for system, left, right in [('NES', 251, 685), ('SNES', 90, 837), ('Mega Drive', 178, 792),
+                                    ('PlayStation', 170, 780), ('DOS', 235, 735)]:
             with self.subTest(system=system):
                 _, mask, _ = cartridges.model(system, 25)
 
@@ -440,25 +456,28 @@ class ThemeTests(unittest.TestCase):
                 self.assertGreater(span(right), span(left) * 1.08)
                 self.assertLess(span(right), span(left) * 1.2)
 
-        # For the tall NES shell, compare the outer edges down to the steps.
-        # Both edges of the face should converge towards the left.
-        _, mask, _ = cartridges.model('NES', 25)
-        face = mask.point(lambda v: 255 if v >= 128 else 0)
-        left = face.crop((196, 0, 197, mask.height)).getbbox()
-        right = face.crop((754, 0, 755, mask.height)).getbbox()
-        self.assertGreater(left[1], right[1])
-        self.assertLess(left[3], right[3])
-        self.assertGreater(right[3]-right[1], (left[3]-left[1]) * 1.18)
+                # With a level camera, both edges must converge towards the left.
+                if system in ('NES', 'PlayStation', 'DOS'):
+                    x1, x2 = (196, 754) if system == 'NES' else (left, right)
+                    face = mask.point(lambda v: 255 if v >= 128 else 0)
+                    far = face.crop((x1, 0, x1+1, mask.height)).getbbox()
+                    near = face.crop((x2, 0, x2+1, mask.height)).getbbox()
+                    self.assertGreater(far[1], near[1])
+                    self.assertLess(far[3], near[3])
+                    if system == 'NES':
+                        self.assertGreater(near[3]-near[1], (far[3]-far[1]) * 1.18)
 
-    def test_other_themes_media_and_custom_shells_stay_flat(self):
+    def test_other_themes_and_custom_shells_stay_flat(self):
         (s.ROOT / 'cover.png').write_bytes(png('lime'))
         nes = (382, 92, 364, 570)
         for system, window, key, size in [
                 ('NES', nes, 'sakura', (976, 896)),
                 ('NES', nes, 'after-credits', (800, 700)),
                 ('NES', (80, 90, 190, 280), 'after-credits', (976, 896)),
-                ('PlayStation', (152, 74, 736, 736), 'after-credits', (976, 896)),
-                ('DOS', (248, 322, 480, 472), 'after-credits', (976, 896))]:
+                ('PlayStation', (152, 74, 736, 736), 'night-air', (976, 896)),
+                ('DOS', (248, 322, 480, 472), 'sakura', (976, 896)),
+                ('PlayStation', (152, 74, 736, 736), 'after-credits', (960, 896)),
+                ('DOS', (248, 322, 456, 472), 'after-credits', (976, 896))]:
             with self.subTest(system=system, window=window, key=key, size=size):
                 image = self.render_cover(system, window, key, size)
                 x, y, w, h = window
@@ -466,22 +485,27 @@ class ThemeTests(unittest.TestCase):
                 self.assertEqual(image.getpixel((0, 0)), (0, 0, 128, 255))
                 self.assertEqual(image.getpixel((x+w//2, y+h//2)), (0, 255, 0, 255))
 
-    def test_angle_refresh_only_changes_after_credits_cartridges(self):
+    def test_angle_refresh_only_changes_outdated_after_credits_media(self):
         games = [dict(system=k, label='game', selected=True) for k in s.SYSTEMS]
         old = themes.sources(s, games)
         new = themes.sources(s, games, 'after-credits')
         self.assertEqual(old, themes.sources(s, games, 'sakura'))
+        v181 = {name: stamps.copy() for name, stamps in old.items()}
+        for system in ('NES', 'SNES', 'Mega Drive'):
+            v181[s.SYSTEMS[system][0] + '/game.png'].append('perspective-25-v1')
         row = catalog.find(s, 'after-credits')
         state = s.STATE / 'theme-art.json'
-        s.atomic_json(state, dict(theme=row, files=old, carousel=True))
         folder = themes.ROOT + themes.folder(row) + '/thumbnails'
         self.dav.data[self.path] = profiles.update(self.dav.data[self.path], dict(thumbnails_directory=folder))
-        with patch.object(themes, 'package'), patch.object(themes, 'images', return_value=[]) as render:
-            themes.sync_art(s, self.dav, games)
-            self.assertEqual(s.read_json(state, {})['files'], new)
-            themes.sync_art(s, self.dav, games)
-        render.assert_called_once()
-        self.assertCountEqual([g['system'] for g in render.call_args.args[3]], ['NES', 'SNES', 'Mega Drive'])
+        for stamps, changed in [(old, list(s.SYSTEMS)), (v181, ['PlayStation', 'DOS'])]:
+            with self.subTest(changed=changed):
+                s.atomic_json(state, dict(theme=row, files=stamps, carousel=True))
+                with patch.object(themes, 'package'), patch.object(themes, 'images', return_value=[]) as render:
+                    themes.sync_art(s, self.dav, games)
+                    self.assertEqual(s.read_json(state, {})['files'], new)
+                    themes.sync_art(s, self.dav, games)
+                render.assert_called_once()
+                self.assertCountEqual([g['system'] for g in render.call_args.args[3]], changed)
 
     def test_platform_art_is_available_offline(self):
         sheet = (s.APP / 'platforms.css').read_text('utf-8')

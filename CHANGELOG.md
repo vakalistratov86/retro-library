@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.2 — 2026-12-25
+
+- Turn the After Credits DOS floppy and PlayStation jewel case by 25° with the fitted artwork. Scale each rim to the thickness of the original media.
+- On upgrade from 1.8.1, the next sync refreshes the three views of selected DOS and PlayStation games. Existing cartridge previews and source images stay intact.
+
 ## 1.8.1 — 2026-12-25
 
 - Show NES, SNES and Mega Drive cartridges in After Credits at a gentle 25° turn. The label and casing share one perspective, with the near right edge larger than the left.
