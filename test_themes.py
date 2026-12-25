@@ -7,6 +7,7 @@ import re
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 import profiles
 import service as s
@@ -14,6 +15,20 @@ import themes
 import theme_catalog as catalog
 from PIL import Image
 from test_profiles import SettingsDAV
+
+
+def png(color='navy', size=(160, 90)):
+    image = io.BytesIO()
+    Image.new('RGB', size, color).save(image, 'PNG')
+    return image.getvalue()
+
+
+def archive(entries):
+    raw = io.BytesIO()
+    with zipfile.ZipFile(raw, 'w') as pack:
+        for name, data in entries:
+            pack.writestr(name, data)
+    return raw.getvalue()
 
 
 class ThemeTests(unittest.TestCase):
@@ -31,9 +46,9 @@ class ThemeTests(unittest.TestCase):
         s.ROOT.mkdir()
         s.STATE.mkdir()
         self.icon = themes.ICONS + '/clock.png'
-        resources = patch.object(themes, 'resources', return_value=[(self.icon, b'icon')])
-        resources.start()
-        self.addCleanup(resources.stop)
+        self.resources = patch.object(themes, 'resources', return_value=[(self.icon, b'icon')])
+        self.resources.start()
+        self.addCleanup(self.resources.stop)
         self.start = profiles.handle(s, 'refresh', {})
 
     def send(self, info, choice='night-air', op='theme'):
@@ -99,14 +114,14 @@ class ThemeTests(unittest.TestCase):
             self.send(self.start)
         self.assertFalse(self.dav.writes)
 
-    def load_catalog(self):
-        image = io.BytesIO()
-        Image.new('RGB', (160, 90), 'navy').save(image, 'PNG')
-        raw = image.getvalue()
+    def load_catalog(self, wallpapers=None):
+        raw = png()
         digest = hashlib.sha256(raw).hexdigest()
         rows = [dict(t, preview=digest) for t in catalog.BUILTIN[:2]]
-        rows.append(dict(rows[0], id='ocean', name='Океан', style='Море', color='aa55ff'))
+        rows.append(dict(rows[0], id='ocean', name='Океан', style='Море', color='aa55ff', pack='a'*64))
         doc = dict(schema=2, themes=rows)
+        if wallpapers is not None:
+            doc['wallpapers'] = {rows[-1]['pack']: hashlib.sha256(wallpapers).hexdigest()}
         with patch.object(catalog, 'fetch', side_effect=lambda path, _: json.dumps(doc).encode()
                           if path == 'catalog.json' else raw):
             catalog.refresh(s)
@@ -132,6 +147,85 @@ class ThemeTests(unittest.TestCase):
     def api_theme(self, info, item, op='theme'):
         return profiles.handle(s, op, dict(theme=item['id'], revision=info['revision'], version=item['version']))
 
+    def wallpaper_download(self):
+        # Exercise the real resource selection and preflight with a tiny base pack.
+        self.resources.stop()
+        base = archive([('font.ttf', b'font'), ('OFL.txt', b'license'),
+                        ('menu.png', png('black')), ('playlist.png', png())])
+        self.enterContext(patch.object(themes, 'package', side_effect=lambda *_: zipfile.ZipFile(io.BytesIO(base))))
+        return self.enterContext(patch.object(themes.urllib.request, 'urlopen'))
+
+    def test_playlist_wallpapers_and_legacy_fallback(self):
+        original = self.dav.data[self.path]
+        download = self.wallpaper_download()
+        nes = s.SYSTEMS['NES'][0] + '.png'
+        scenes = {nes: png('red'), 'DOS.png': png('green'), 'Nintendo - Game Boy.png': png('blue')}
+        raw = archive(scenes.items())
+        download.return_value = io.BytesIO(raw)
+        row = self.load_catalog(raw)
+        info = self.api_theme(self.start, row)
+        release = row['release']
+        self.assertEqual(download.call_args.args[0], f'{themes.RELEASES}/v{release}/ocean-wallpapers-{release}.zip')
+        opts = profiles.parse(self.dav.data[self.path])
+        folder = themes.folder(row) + '/wallpapers/' + hashlib.sha256(raw).hexdigest()[:16]
+        self.assertEqual(opts['dynamic_wallpapers_directory'], themes.ROOT + folder)
+        self.assertEqual(opts['menu_dynamic_wallpaper_enable'], 'true')
+        self.assertEqual(self.dav.data[opts['menu_wallpaper'].removeprefix(themes.ROOT)], png('black'))
+        for name in {db + '.png' for db, *_ in s.SYSTEMS.values()} | set(scenes):
+            self.assertEqual(self.dav.data[folder + '/' + name], scenes.get(name, png()))
+        writes = list(self.dav.writes)
+        self.api_theme(info, row)
+        self.assertEqual(self.dav.writes, writes)
+        legacy = self.send(info)
+        download.assert_called_once()
+        old = profiles.parse(self.dav.data[self.path])['dynamic_wallpapers_directory']
+        self.assertEqual(old, themes.ROOT + themes.folder(catalog.BUILTIN[0]) + '/wallpapers')
+        self.assertEqual(self.dav.data[old.removeprefix(themes.ROOT) + '/' + nes], png())
+        self.send(legacy, 'original')
+        self.assertEqual(self.dav.data[self.path], original)
+
+    def test_queued_wallpapers_pin_the_verified_archive(self):
+        download = self.wallpaper_download()
+        raw = archive([('DOS.png', png('red'))])
+        row = self.load_catalog(raw)
+        download.return_value = io.BytesIO(raw)
+        self.api_theme(self.start, row, 'theme-queue')
+        self.assertFalse(self.dav.writes)
+        digest = hashlib.sha256(raw).hexdigest()
+        self.assertEqual(themes.pending(s)['theme']['wallpapers'], digest)
+        self.assertEqual((s.STATE / 'theme-packs' / (digest + '.zip')).read_bytes(), raw)
+        updated = self.load_catalog(archive([('DOS.png', png('blue'))]))
+        self.assertNotEqual(row['version'], updated['version'])
+        download.side_effect = ConnectionError('offline')
+        themes.run_pending(s, self.dav)
+        download.assert_called_once()
+        folder = profiles.parse(self.dav.data[self.path])['dynamic_wallpapers_directory']
+        self.assertEqual(self.dav.data[folder.removeprefix(themes.ROOT) + '/DOS.png'], png('red'))
+
+    def test_bad_wallpapers_rejected_before_transfer(self):
+        download = self.wallpaper_download()
+        good = ('DOS.png', png())
+        with self.assertWarns(UserWarning):
+            duplicate = archive([good, good])
+        cases = {'empty': archive([]), 'duplicate': duplicate,
+                 'nested': archive([good, ('../DOS.png', png())]),
+                 'unknown': archive([('unknown.png', png())]),
+                 'corrupt': archive([('DOS.png', b'broken')]),
+                 'square': archive([('DOS.png', png(size=(80, 80)))])}
+        for case, raw in cases.items():
+            with self.subTest(case=case):
+                row = self.load_catalog(raw)
+                download.return_value = io.BytesIO(raw)
+                with self.assertRaises((ValueError, OSError)):
+                    self.api_theme(self.start, row)
+                self.assertFalse(self.dav.writes)
+        row = self.load_catalog(archive([good]))
+        download.return_value = io.BytesIO(b'wrong digest')
+        with self.assertRaises(ValueError):
+            self.api_theme(self.start, row, 'theme-queue')
+        self.assertFalse(themes.pending(s))
+        self.assertFalse(self.dav.writes)
+
     def test_queued_choice_survives_catalog_changes(self):
         row = self.load_catalog()
         with patch.object(themes, 'package'):
@@ -148,7 +242,7 @@ class ThemeTests(unittest.TestCase):
         self.assertFalse(themes.pending(s))
 
     def test_offline_cache_and_favorites(self):
-        row = self.load_catalog()
+        row = self.load_catalog(archive([('DOS.png', png())]))
         catalog.favorite(s, dict(id='ocean', starred=True))
         with patch.object(catalog, 'fetch', side_effect=ConnectionError('offline')):
             catalog.refresh(s)
@@ -157,6 +251,11 @@ class ThemeTests(unittest.TestCase):
         self.assertEqual(catalog.public(s)['favorites'], ['ocean'])
         self.assertEqual(catalog.public(s)['themes'][-1], row)
         self.assertEqual(catalog.favorite(s, dict(id='ocean', starred=False)), [])
+        # A schema 2 cache from an older client still works without the new map.
+        index = s.read_json(s.STATE / 'theme-index-v2.json', {})
+        index.pop('wallpapers')
+        s.atomic_json(s.STATE / 'theme-index-v2.json', index)
+        self.assertNotIn('wallpapers', catalog.find(s, 'ocean'))
 
     def test_catalog_allowlist(self):
         self.load_catalog()
@@ -165,6 +264,10 @@ class ThemeTests(unittest.TestCase):
                         dict(color='bad'), dict(pack='invalid'), dict(release='../bad'), dict(name='a\nb')]:
             with self.assertRaises(ValueError):
                 catalog.validate(dict(schema=2, themes=rows[:2] + [dict(rows[-1], **invalid)]))
+        pack = rows[0]['pack']
+        for invalid in [[], {'b'*64: 'd'*64}, {pack: '../file'}, {pack: None}, {pack: pack}]:
+            with self.assertRaises(ValueError):
+                catalog.validate(dict(schema=2, themes=rows, wallpapers=invalid))
 
     def test_corrupt_png_stops_before_upload(self):
         row = self.load_catalog()
@@ -199,8 +302,11 @@ class ThemeTests(unittest.TestCase):
         self.assertIsNone(entries[1][3])
         self.assertEqual(len(themes.sources(s, games)), 2)
 
-    def test_five_themes_original_is_separate(self):
-        self.assertEqual(len(catalog.public(s)['themes']), 5)
+    def test_six_themes_original_is_separate(self):
+        self.assertEqual(len(catalog.public(s)['themes']), 6)
+        after = catalog.find(s, 'after-credits')
+        self.assertEqual(after['wallpapers'], catalog.DEFAULTS['wallpapers'][after['pack']])
+        self.assertNotIn('wallpapers', catalog.find(s, 'night-air'))
         self.assertEqual(catalog.find(s, 'original'), catalog.ORIGINAL)
         with self.assertRaises(ValueError):
             catalog.find(s, 'amber')

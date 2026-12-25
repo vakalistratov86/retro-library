@@ -49,8 +49,21 @@
       "release": "2.1.0",
       "preview": "900019f1651811b6138fad4e78c14022225ae1fe0cb5fbcb9cfd1661bba8e184",
       "pack": "1e5311dda39180cd53631d100ff55c28498fe8ff3e91cd2f757f6f8de6475db1"
+    },
+    {
+      "id": "after-credits",
+      "name": "After Credits",
+      "style": "Lost worlds",
+      "color": "fff3d8",
+      "font": "Alegreya Sans",
+      "release": "2.2.0",
+      "preview": "ee28f9bf40cb50139d1c30c19d9a27c93fa61302df67f1c09869d02c06838ad8",
+      "pack": "79bfbc4efa1319acde5b60cca76fe8e5b3fb9f25fe16c3c0ad9fd1eaae893d38"
     }
   ],
+  "wallpapers": {
+    "79bfbc4efa1319acde5b60cca76fe8e5b3fb9f25fe16c3c0ad9fd1eaae893d38": "b631eef133901a9a76bd689de3e2e0db475f986ecf75ea13968bdea0f30c352c"
+  },
   "legacy": {
     "DOS-content.png": "86ee45376b5fb956f2ab3598efcfe1c025764450daf37b19106dc0d2e7d92ddd",
     "DOS.png": "699801277a3ad5d9450d9732bf12b8a84c2d56825673b434143eced3f6ba668c",

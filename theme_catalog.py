@@ -22,6 +22,7 @@ LOCAL_TITLES = {
     'neon-sunset': ('Неоновый закат', 'Ретровейв'),
     'silent-peaks': ('Тихие вершины', 'Природа'),
     'moon-base': ('Лунная база', 'Космос'),
+    'after-credits': ('After Credits', 'Затерянные миры'),
 }
 
 
@@ -57,11 +58,39 @@ def validate(doc):
                 or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', row['release'])):
             raise ValueError('Некорректная запись темы')
         ids.add(key)
+    # Keep schema 2 rows unchanged so clients without wallpaper support can
+    # still read the same catalog. Bind each companion to an exact base ZIP.
+    wallpapers = doc.get('wallpapers', {})
+    packs = {row['pack'] for row in rows}
+    if not isinstance(wallpapers, dict) or any(
+            key not in packs or not isinstance(digest, str) or not HASH.fullmatch(digest)
+            or digest in packs for key, digest in wallpapers.items()):
+        raise ValueError('Некорректный список фонов плейлистов')
     return rows
 
 
+def validate_selection(item):
+    """Recheck a pinned selection, including one read from the offline queue."""
+    row = dict(item)
+    extra = {}
+    if 'wallpapers' in row:
+        extra[row.get('pack')] = row.pop('wallpapers')
+    validate(dict(schema=2, themes=[row], wallpapers=extra))
+
+
+def stored_index(s):
+    return s.read_json(s.STATE / 'theme-index-v2.json',
+                       dict(themes=BUILTIN, wallpapers=DEFAULTS['wallpapers']))
+
+
 def cached(s):
-    return s.read_json(s.STATE / 'theme-index-v2.json', {'themes': BUILTIN})
+    index = stored_index(s)
+    # A selection, including its version and offline queue entry, pins both ZIPs.
+    wallpapers = index.pop('wallpapers', {})
+    if wallpapers:
+        index['themes'] = [dict(row, wallpapers=wallpapers[row['pack']])
+                           if row['pack'] in wallpapers else row for row in index['themes']]
+    return index
 
 
 def find(s, key):
@@ -129,10 +158,12 @@ def refresh(s):
         return
     try:
         try:
-            rows = validate(json.loads(fetch('catalog.json', 512 * 1024)))
-            result = dict(themes=[localized(item) for item in rows], checked=s.now(), error='')
+            doc = json.loads(fetch('catalog.json', 512 * 1024))
+            rows = validate(doc)
+            result = dict(themes=[localized(item) for item in rows], wallpapers=doc.get('wallpapers', {}),
+                          checked=s.now(), error='')
         except Exception as exc:
-            result = dict(cached(s), error='Нет обновления с GitHub. Показываем сохранённые темы.')
+            result = dict(stored_index(s), error='Нет обновления с GitHub. Показываем сохранённые темы.')
             s.event('Каталог тем: ' + str(exc))
         s.atomic_json(s.STATE / 'theme-index-v2.json', result)
         if not result['error']:
