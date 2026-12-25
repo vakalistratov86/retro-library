@@ -1,4 +1,5 @@
 """Install versioned XMB packs and render private cartridge labels on the NAS."""
+from contextlib import nullcontext
 import hashlib
 import io
 import json
@@ -23,6 +24,7 @@ ICONS = 'assets/xmb/custom/png'
 SHELLS = {name for name in catalog.DEFAULTS['platforms']
           if name + '-content.png' in catalog.DEFAULTS['legacy']}
 PLATFORM_ICONS = {'png/' + name + '.png' for name in catalog.DEFAULTS['platforms']}
+WALLPAPER_NAMES = {name + '.png' for name in catalog.DEFAULTS['platforms']}
 SETTINGS = dict(menu_driver='xmb', xmb_theme='6', xmb_font=ART + 'font.ttf',
                 menu_shader_pipeline='0', xmb_menu_color_theme='10',
                 menu_wallpaper=ART + 'wallpapers/Nintendo - Nintendo Entertainment System.png',
@@ -96,7 +98,7 @@ def queue(s, body):
     files = profiles.decode(cache['files'])
     if body.get('revision') != profiles.fingerprint(files):
         raise ValueError('Обновите сравнение с Apple TV.')
-    with package(s, row, True):
+    with package(s, row, True), wallpaper_pack(s, row):
         pass
     s.atomic_json(s.STATE / 'theme-request.json',
                   dict(target=s.TARGET, signature=signature(files), created=s.now(), theme=row))
@@ -143,9 +145,12 @@ def folder(row):
     return f"downloads/RetroLibrary/xmb/{row['id']}/{row['pack'][:16]}"
 
 
-def package(s, row, download=False):
-    catalog.validate(dict(schema=2, themes=[row]))
-    key, release, digest = row['id'], row['release'], row['pack']
+def archive(s, row, download, *, wallpapers=False):
+    catalog.validate_selection(row)
+    key, release = row['id'], row['release']
+    digest = row['wallpapers' if wallpapers else 'pack']
+    if wallpapers:
+        key += '-wallpapers'
     target = s.STATE / 'theme-packs' / (digest + '.zip')
     if not target.exists() and download:
         url = f'{RELEASES}/v{release}/{key}-{release}.zip'
@@ -157,10 +162,40 @@ def package(s, row, download=False):
         temp = target.with_suffix('.partial')
         temp.write_bytes(payload)
         temp.replace(target)
+    if target.stat().st_size > 16 * 1024**2:
+        raise ValueError('Слишком большой пакет')
     raw = target.read_bytes()
     if hashlib.sha256(raw).hexdigest() != digest:
         raise ValueError('Неверная контрольная сумма темы')
     pack = zipfile.ZipFile(io.BytesIO(raw))
+    if sum(m.file_size for m in pack.infolist()) > 32 * 1024**2:
+        pack.close()
+        raise ValueError('Слишком большой пакет')
+    return pack
+
+
+def wallpaper_pack(s, row):
+    if 'wallpapers' not in row:
+        return nullcontext()
+    pack = archive(s, row, True, wallpapers=True)
+    try:
+        names = pack.namelist()
+        if not names or not set(names) <= WALLPAPER_NAMES or len(names) != len(set(names)):
+            raise ValueError('Неверный список фонов плейлистов')
+        for name in names:
+            with Image.open(io.BytesIO(pack.read(name)), formats=['PNG']) as img:
+                if (img.width > 3840 or img.height > 2160 or img.is_animated
+                        or img.width * 9 != img.height * 16):
+                    raise ValueError('Фон плейлиста должен быть статичным PNG 16:9 до 3840 × 2160')
+                img.load()
+        return pack
+    except Exception:
+        pack.close()
+        raise
+
+
+def package(s, row, download=False):
+    pack = archive(s, row, download)
     try:
         expected = {'font.ttf', 'OFL.txt', 'labels.json', 'menu.png', 'playlist.png'}
         expected.update('png/' + name for name in catalog.DEFAULTS['legacy'])
@@ -169,8 +204,6 @@ def package(s, row, download=False):
         names = pack.namelist()
         if set(names) not in (expected, expanded) or len(names) != len(set(names)):
             raise ValueError('Неполный комплект ресурсов темы')
-        if sum(m.file_size for m in pack.infolist()) > 32 * 1024**2:
-            raise ValueError('Слишком большой пакет')
         if pack.testzip() or pack.read('font.ttf')[:4] != b'\x00\x01\x00\x00':
             raise ValueError('Повреждён пакет темы')
         ImageFont.truetype(io.BytesIO(pack.read('font.ttf')), 28)
@@ -393,13 +426,22 @@ def images(s, pack, root, games, row):
             yield f'{root}/thumbnails/{system}/{kind}/{name}', output.getvalue()
 
 
+def wallpaper_directory(root, row):
+    # Isolate bonus playlists from other themes even in the shared legacy slot.
+    path = root + '/wallpapers'
+    return path + '/' + row['wallpapers'][:16] if 'wallpapers' in row else path
+
+
 def resources(s, row, games, root):
-    with package(s, row, True) as pack:
+    with package(s, row, True) as pack, wallpaper_pack(s, row) as scenes:
         for name in ('font.ttf', 'OFL.txt', 'menu.png'):
             yield root + '/' + name, pack.read(name)
         playlist = pack.read('playlist.png')
-        for db, *_ in s.SYSTEMS.values():
-            yield root + '/wallpapers/' + db + '.png', playlist
+        directory = wallpaper_directory(root, row)
+        supplied = set(scenes.namelist()) if scenes else set()
+        playlists = {db + '.png' for db, *_ in s.SYSTEMS.values()}
+        for name in sorted(playlists | supplied):
+            yield directory + '/' + name, scenes.read(name) if name in supplied else playlist
         yield from images(s, pack, root, games, row)
         if 'ATTRIBUTION.txt' in pack.namelist():
             yield root + '/ATTRIBUTION.txt', pack.read('ATTRIBUTION.txt')
@@ -497,7 +539,8 @@ def apply(s, dav, current, row, items, cache):
         root = BASE if uses_slot(opts) else folder(row)
         prefix = ROOT + root + '/'
         settings = dict(SETTINGS, xmb_font=prefix + 'font.ttf', menu_wallpaper=prefix + 'menu.png',
-                        dynamic_wallpapers_directory=prefix + 'wallpapers', thumbnails_directory=prefix + 'thumbnails',
+                        dynamic_wallpapers_directory=ROOT + wallpaper_directory(root, row),
+                        thumbnails_directory=prefix + 'thumbnails',
                         xmb_shadows_enable='false' if choice == 'sakura' else 'true')
         for channel, value in zip(('red', 'green', 'blue'), bytes.fromhex(row['color'])):
             settings['menu_font_color_' + channel] = str(value)

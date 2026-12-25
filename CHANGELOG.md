@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.0 — 2026-12-25
+
+- Install playlist wallpapers with After Credits. XMB switches scenes as you move between systems. For an existing installation, refresh the catalog and choose **Проверить файлы** once.
+- Verify and cache both archives before a transfer or an offline queue request. Keep the shared playlist background for themes or supported systems without a dedicated image.
+
 ## 1.7.2 — 2026-12-20
 
 - Reduce cover badges to 24 px high on desktop and mobile. The NES badge is now 56 × 24 px. All 107 logos scale proportionally and stay anchored to the cover.
