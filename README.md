@@ -9,7 +9,9 @@ A self-hosted library manager for **RetroArch on Apple TV**, designed for TrueNA
 
 **Six XMB themes.** Open **Конфигурации → Каталог тем** to preview a theme, filter by style and save favorites. [After Credits](https://github.com/vakalistratov86/retroarch-themes/tree/main/after-credits) installs a different background for each playlist. XMB changes the scene as you switch systems. If you installed the theme before 1.8.0, refresh the catalog and choose **Проверить файлы** once.
 
-Each pack includes a Cyrillic font, 232 icons and five media templates. The NAS adds a title screen and gameplay frame from your library. Use **Start** for fullscreen, then **Search** (RetroPad X) to cycle the views. The [public catalog](https://github.com/vakalistratov86/retroarch-themes) refreshes on startup and every 15 minutes. Only a confirmed selection changes the Apple TV. See [setup, offline use and rollback](docs/profiles.md#xmb-themes).
+Each pack includes a Cyrillic font, 232 icons and five media templates. The NAS can transfer finished PNGs or compose cards locally using data from the selected pack. Use **Start** for fullscreen, then **Search** (RetroPad X) to cycle the views.
+
+The library runs independently of the theme repository. You can use the [public catalog](https://github.com/vakalistratov86/retroarch-themes), load a complete `theme-store` in the state directory or disable online theme requests with `THEME_CATALOG_ONLINE=false`. Before upgrading, supply a local or published catalog with `cards` for full artwork. See [setup, offline use and rollback](docs/profiles.md#xmb-themes).
 
 Platform filters use color wordmarks. Game cards place the same marks on compact white badges at the upper-left corner of each cover. Badges are 24 px tall and adapt to the width of each logo. The app bundles 107 marks for offline use and matches them by RetroArch database name. Uploads and cartridge templates currently cover the five systems below.
 

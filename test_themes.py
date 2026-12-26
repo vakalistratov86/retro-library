@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-import cartridges
+from card_engine import CardEngine, carousel, fit_window, DEFAULT_LAYOUT
 import profiles
 import service as s
 import themes
@@ -330,13 +330,14 @@ class ThemeTests(unittest.TestCase):
         capture = Image.new('RGBA', (80, 60), 'red')
         title = Image.new('RGBA', (80, 60), 'blue')
         frames = [capture, title, None]
-        pages = [themes.carousel(shell, frames, 'neon-sunset', n) for n in range(3)]
+        style = dict(accent='#61faff', edge='#331037', radius=17)
+        pages = [carousel(shell, frames, style, DEFAULT_LAYOUT, n) for n in range(3)]
         self.assertEqual(pages[0].size, (1000, 1152))
         self.assertEqual(pages[0].getpixel((273, 939)), (0, 0, 255, 255))
         self.assertEqual(pages[0].getpixel((727, 939)), (255, 0, 0, 255))
         self.assertEqual(pages[1].getpixel((500, 780)), (255, 0, 0, 255))
         self.assertEqual(pages[2].getpixel((500, 780)), (0, 0, 255, 255))
-        self.assertIs(themes.carousel(shell, [None]*3, 'night-air', 0), shell)
+        self.assertIs(carousel(shell, [None]*3, style, DEFAULT_LAYOUT, 0), shell)
 
     def test_playlist_cycle_is_only_for_device_copy(self):
         db = s.SYSTEMS['NES'][0]
@@ -371,141 +372,138 @@ class ThemeTests(unittest.TestCase):
     def test_portrait_labels_and_custom_geometry(self):
         shell = Image.new('RGBA', (976, 896), 'navy')
         nes = (382, 92, 364, 570)
-        fitted = themes.fit_window(shell, 'NES', nes, 1536 / 2100)
-        self.assertEqual(fitted[2:], (416, 570))
-        custom = (22, 44, 160, 280)
-        self.assertEqual(themes.fit_window(shell, 'NES', custom, .72), custom)
-        self.assertEqual(themes.fit_window(shell, 'NES', nes, 1.5), nes)
+        self.assertEqual(fit_window(shell, nes, 'stretch-width', 1536/2100)[2:], (416, 570))
+        self.assertEqual(fit_window(shell, nes, 'contain', .72), nes)
+        self.assertEqual(fit_window(shell, nes, 'stretch-width', 1.5), nes)
         for ratio in (512/601, 512/801, 2/3):
-            x, y, w, h = themes.fit_window(shell, 'DOS', (248, 322, 480, 472), ratio)
-            self.assertEqual((x, y, w, h), (248, 308, 480, 486))
-            cover = Image.new('RGBA', (round(h*ratio), h), 'lime')
-            label = themes.dos_label(cover, (w, h), 'sakura')
-            self.assertEqual(label.getpixel((4, 4)), (169, 38, 59, 255))
-            self.assertEqual(label.crop((w-cover.width, 0, w, h)).tobytes(), cover.tobytes())
+            result = fit_window(shell, (248, 322, 480, 472), 'extend-top', ratio)
+            self.assertEqual(result, (248, 308, 480, 486))
 
-    def test_default_label_stamps_keep_square_discs(self):
-        games = [dict(system=k, label='test', selected=True) for k in s.SYSTEMS]
-        stamps = themes.sources(s, games)
-        for system, (db, *_) in s.SYSTEMS.items():
-            values = stamps[db + '/test.png']
-            if system == 'PlayStation':
-                self.assertEqual(values, [None]*3)
-            else:
-                self.assertEqual(values[-1], 'fitted-label-v1')
+    def card_pair(self, **overrides):
+        base = archive([('labels.json', json.dumps({'DOS': [16, 20, 86, 64]})),
+                        ('shells/DOS.png', png(size=(128, 112)))])
+        digest = hashlib.sha256(base).hexdigest()
+        style = dict(accent='#ff2020', edge='#440000', radius=5, shadows=False)
+        doc = dict(schema=1, pack=digest, systems={'DOS': dict(fit='contain')},
+                   style=style, layout=DEFAULT_LAYOUT)
+        doc.update(overrides)
+        recipe = archive([('cards.json', json.dumps(doc))])
+        row = dict(catalog.BUILTIN[0], id='custom', pack=digest,
+                   cards=hashlib.sha256(recipe).hexdigest())
+        return row, base, recipe
 
-    def render_cover(self, system, window, key='after-credits', size=(976, 896)):
-        db = s.SYSTEMS[system][0]
-        data = archive([('shells/' + db + '.png', png('navy', size)),
-                        ('labels.json', json.dumps({db: window}))])
-        with zipfile.ZipFile(io.BytesIO(data)) as pack:
-            return themes.thumbnail(pack, dict(system=system), db, s.ROOT / 'cover.png', key)
+    def test_projection_is_supplied_by_data_for_any_name_and_size(self):
+        system = dict(fit='contain', inverse=[1, 0, -8, 0, 1, 0, 0, 0])
+        row, base, recipe = self.card_pair(systems={'DOS': system})
+        doc = zipfile.ZipFile(io.BytesIO(recipe)).read('cards.json')
+        mask = io.BytesIO()
+        Image.new('L', (128, 112), 255).save(mask, 'PNG')
+        plate = io.BytesIO()
+        Image.new('RGBA', (128, 112), 'red').save(plate, 'PNG')
+        layers = archive([('cards.json', doc), ('mask/DOS.png', mask.getvalue()),
+                          ('body/DOS.png', plate.getvalue())])
+        source = s.ROOT / 'box.png'
+        source.write_bytes(png('lime', size=(86, 64)))
+        with zipfile.ZipFile(io.BytesIO(base)) as pack, zipfile.ZipFile(io.BytesIO(layers)) as cards:
+            flat = CardEngine(pack).thumbnail('DOS', 'test', source)
+            engine = CardEngine(pack, cards)
+            self.assertFalse(engine.style['shadows'])
+            tilted = engine.thumbnail('DOS', 'test', source)
+            self.assertEqual(flat.getpixel((17, 48)), (0, 255, 0, 255))
+            self.assertEqual(tilted.getpixel((17, 48)), (0, 0, 128, 255))
+            self.assertEqual(tilted.getpixel((25, 48)), (0, 255, 0, 255))
+        self.assertEqual(source.read_bytes(), png('lime', size=(86, 64)))
 
-    def test_after_credits_projects_fitted_covers_with_media_depth(self):
-        cover = png('lime', (64, 90))
-        (s.ROOT / 'cover.png').write_bytes(cover)
-        windows = {'NES': (382, 92, 364, 570), 'SNES': (224, 170, 528, 296),
-                   'Mega Drive': (198, 178, 580, 452), 'PlayStation': (152, 74, 736, 736),
-                   'DOS': (248, 322, 480, 472)}
-        rims = {}
-        for system, window in windows.items():
-            with self.subTest(system=system):
-                image = self.render_cover(system, window)
-                self.assertEqual((image.mode, image.size), ('RGBA', (976, 896)))
-                self.assertEqual(image.getpixel((0, 0))[3], 0)
-                self.assertEqual(image.getpixel((500, 350)), (0, 255, 0, 255))
-                # The same cover, including the fitted portrait window, must turn with the front.
-                flat = self.render_cover(system, window, 'night-air')
-                original = flat.copy()
-                expected = cartridges.render(flat, system, angle=25)
-                self.assertEqual(image, expected)
-                self.assertEqual(flat, original)
-                # The opaque side continues beyond the blue front, excluding the shadow.
-                row = [image.getpixel((x, 448)) for x in range(image.width)]
-                front = max(x for x, pixel in enumerate(row) if pixel == (0, 0, 128, 255))
-                edge = max(x for x, pixel in enumerate(row) if pixel[3] == 255)
-                rims[system] = edge - front
-                self.assertGreater(rims[system], 3 if system in ('DOS', 'PlayStation') else 12)
-        self.assertEqual(sorted(rims, key=rims.get)[:2], ['DOS', 'PlayStation'])
-        self.assertEqual((s.ROOT / 'cover.png').read_bytes(), cover)
+    def test_untrusted_or_unpaired_card_data_never_installs(self):
+        for kwargs in [dict(schema=9), dict(pack='a'*64), dict(layout={}), dict(style={}),
+                       dict(systems={'DOS': {'fit': 'unknown'}}),
+                       dict(systems={'DOS': {'fit': 'contain', 'inverse': [1]*8}})]:
+            row, base, recipe = self.card_pair(**kwargs)
+            with self.subTest(kwargs=kwargs), zipfile.ZipFile(io.BytesIO(base)) as pack:
+                with patch.object(themes.urllib.request, 'urlopen', return_value=io.BytesIO(recipe)):
+                    with self.assertRaises(ValueError), themes.compositor(s, row, pack):
+                        pass
+        row, base, raw = self.card_pair()
+        with zipfile.ZipFile(io.BytesIO(raw)) as cards:
+            bad = archive([('cards.json', cards.read('cards.json')), ('unsafe.py', b'')])
+        with zipfile.ZipFile(io.BytesIO(base)) as pack, zipfile.ZipFile(io.BytesIO(bad)) as cards:
+            with self.assertRaises(ValueError):
+                CardEngine(pack, cards)
+        self.assertFalse(self.dav.writes)
 
-    def test_thin_media_keep_physical_depth_and_straight_edges(self):
-        for system, width, thickness in [('DOS', 90, 3.3), ('PlayStation', 142, 10.4)]:
-            with self.subTest(system=system):
-                xs = [x for x, _ in cartridges.SHAPES[system]]
-                self.assertEqual(cartridges.DEPTH[system], round((max(xs)-min(xs))*thickness/width))
-                solid, _, _ = cartridges.model(system, 25)
-                # Stray cartridge grip cuts must not extend beyond the rim.
-                body = solid.getchannel('A').point(lambda v: 255 if v >= 220 else 0)
-                right = body.crop((0, 448, body.width, 449)).getbbox()[2]
-                self.assertEqual(body.crop((0, 250, body.width, 330)).getbbox()[2], right)
+    def test_offline_card_download_and_cached_queue(self):
+        row, base, recipe = self.card_pair()
+        store = s.STATE / 'theme-store'
+        cards = store / 'catalog' / 'cards' / (row['cards'] + '.zip')
+        cards.parent.mkdir(parents=True)
+        cards.write_bytes(recipe)
+        (store / 'catalog.json').write_text('{}')
+        local = store / f"custom-{row['release']}.zip"
+        local.write_bytes(base)
+        with patch.object(themes.urllib.request, 'urlopen', side_effect=AssertionError('network')):
+            with themes.archive(s, row, True) as pack, themes.compositor(s, row, pack) as engine:
+                self.assertEqual(engine.systems, {'DOS'})
+            cards.unlink()
+            local.unlink()
+            with themes.archive(s, row, False) as pack, themes.compositor(s, row, pack):
+                pass
+            with self.assertRaises(FileNotFoundError):
+                themes.archive(s, dict(row, cards='1'*64), True, kind='cards')
+        cached = s.STATE / 'theme-packs' / (row['cards'] + '.zip')
+        cached.write_bytes(b'changed')
+        with self.assertRaises(ValueError):
+            themes.archive(s, row, True, kind='cards')
 
-    def test_near_right_side_is_larger_than_the_far_left(self):
-        # These columns cross both full-height shoulders, inside the outline
-        # and clear of any stepped edges. Measure only the front, not its shadow.
-        for system, left, right in [('NES', 251, 685), ('SNES', 90, 837), ('Mega Drive', 178, 792),
-                                    ('PlayStation', 170, 780), ('DOS', 235, 735)]:
-            with self.subTest(system=system):
-                _, mask, _ = cartridges.model(system, 25)
-
-                def span(x):
-                    column = mask.crop((x, 0, x+1, mask.height))
-                    return sum(v >= 128 for v in column.get_flattened_data())
-
-                self.assertGreater(span(left), 500)
-                self.assertGreater(span(right), span(left) * 1.08)
-                self.assertLess(span(right), span(left) * 1.2)
-
-                # With a level camera, both edges must converge towards the left.
-                if system in ('NES', 'PlayStation', 'DOS'):
-                    x1, x2 = (196, 754) if system == 'NES' else (left, right)
-                    face = mask.point(lambda v: 255 if v >= 128 else 0)
-                    far = face.crop((x1, 0, x1+1, mask.height)).getbbox()
-                    near = face.crop((x2, 0, x2+1, mask.height)).getbbox()
-                    self.assertGreater(far[1], near[1])
-                    self.assertLess(far[3], near[3])
-                    if system == 'NES':
-                        self.assertGreater(near[3]-near[1], (far[3]-far[1]) * 1.18)
-
-    def test_other_themes_and_custom_shells_stay_flat(self):
-        (s.ROOT / 'cover.png').write_bytes(png('lime'))
-        nes = (382, 92, 364, 570)
-        for system, window, key, size in [
-                ('NES', nes, 'sakura', (976, 896)),
-                ('NES', nes, 'after-credits', (800, 700)),
-                ('NES', (80, 90, 190, 280), 'after-credits', (976, 896)),
-                ('PlayStation', (152, 74, 736, 736), 'night-air', (976, 896)),
-                ('DOS', (248, 322, 480, 472), 'sakura', (976, 896)),
-                ('PlayStation', (152, 74, 736, 736), 'after-credits', (960, 896)),
-                ('DOS', (248, 322, 456, 472), 'after-credits', (976, 896))]:
-            with self.subTest(system=system, window=window, key=key, size=size):
-                image = self.render_cover(system, window, key, size)
-                x, y, w, h = window
-                self.assertEqual(image.size, size)
-                self.assertEqual(image.getpixel((0, 0)), (0, 0, 128, 255))
-                self.assertEqual(image.getpixel((x+w//2, y+h//2)), (0, 255, 0, 255))
-
-    def test_angle_refresh_only_changes_outdated_after_credits_media(self):
-        games = [dict(system=k, label='game', selected=True) for k in s.SYSTEMS]
-        old = themes.sources(s, games)
-        new = themes.sources(s, games, 'after-credits')
-        self.assertEqual(old, themes.sources(s, games, 'sakura'))
-        v181 = {name: stamps.copy() for name, stamps in old.items()}
-        for system in ('NES', 'SNES', 'Mega Drive'):
-            v181[s.SYSTEMS[system][0] + '/game.png'].append('perspective-25-v1')
-        row = catalog.find(s, 'after-credits')
+    def test_ready_files_sync_verbatim_and_only_when_changed(self):
+        row, _, _ = self.card_pair()
+        games = [dict(system='DOS', label='game', selected=True)]
         state = s.STATE / 'theme-art.json'
-        folder = themes.ROOT + themes.folder(row) + '/thumbnails'
-        self.dav.data[self.path] = profiles.update(self.dav.data[self.path], dict(thumbnails_directory=folder))
-        for stamps, changed in [(old, list(s.SYSTEMS)), (v181, ['PlayStation', 'DOS'])]:
-            with self.subTest(changed=changed):
-                s.atomic_json(state, dict(theme=row, files=stamps, carousel=True))
-                with patch.object(themes, 'package'), patch.object(themes, 'images', return_value=[]) as render:
-                    themes.sync_art(s, self.dav, games)
-                    self.assertEqual(s.read_json(state, {})['files'], new)
-                    themes.sync_art(s, self.dav, games)
-                render.assert_called_once()
-                self.assertCountEqual([g['system'] for g in render.call_args.args[3]], changed)
+        root = themes.folder(row)
+        self.dav.data[self.path] = profiles.update(self.dav.data[self.path], dict(
+            thumbnails_directory=themes.ROOT + root + '/thumbnails'))
+        old = dict(row)
+        del old['cards']
+        s.atomic_json(state, dict(theme=old, files={'DOS/game.png': [None]*3 + ['old']}, carousel=True))
+        themes.sync_art(s, self.dav, games)
+        self.assertFalse(self.dav.writes)
+        s.atomic_json(s.STATE / 'theme-index-v2.json', dict(themes=[old], cards={row['pack']: row['cards']}))
+        dest = s.STATE / 'theme-ready' / row['cards'] / 'thumbnails' / 'DOS'
+        for kind in themes.KINDS:
+            (dest / kind).mkdir(parents=True)
+            (dest / kind / 'game.png').write_bytes(png('lime'))
+        with patch.object(themes, 'package', side_effect=AssertionError('no base needed')):
+            themes.sync_art(s, self.dav, games)
+            self.assertEqual(s.read_json(state, {})['theme'], row)
+            self.assertEqual(len(self.dav.writes), 3)
+            themes.sync_art(s, self.dav, games)
+            self.assertEqual(len(self.dav.writes), 3)
+            (dest / 'Named_Boxarts' / 'game.png').write_bytes(png('red'))
+            themes.sync_art(s, self.dav, games)
+            self.assertEqual(len(self.dav.writes), 4)
+            self.assertEqual(self.dav.data[root + '/thumbnails/DOS/Named_Boxarts/game.png'], png('red'))
+            (dest / 'Named_Boxarts' / 'game.png').unlink()
+            with self.assertRaises(ValueError):
+                themes.sync_art(s, self.dav, games)
+            self.assertEqual(len(self.dav.writes), 4)
+
+    def test_card_stamp_has_no_theme_name_or_camera_dependency(self):
+        games = [dict(system='DOS', label='test', selected=True)]
+        row, _, _ = self.card_pair()
+        old = themes.sources(s, games, row)
+        self.assertEqual(old, themes.sources(s, games, dict(row, id='renamed')))
+        self.assertNotEqual(old, themes.sources(s, games, dict(row, cards='a'*64)))
+
+    def test_older_index_cannot_flatten_a_pinned_installation(self):
+        row = catalog.find(s, 'night-air')
+        saved = dict(theme=dict(row, cards='b'*64), carousel=True, files={})
+        s.atomic_json(s.STATE / 'theme-art.json', saved)
+        with self.assertRaises(ValueError):
+            self.send(self.start)
+        with self.assertRaises(ValueError):
+            self.send(self.start, op='theme-queue')
+        self.assertFalse(themes.pending(s))
+        self.assertFalse(self.dav.writes)
+        self.assertEqual(s.read_json(s.STATE / 'theme-art.json', {}), saved)
 
     def test_platform_art_is_available_offline(self):
         sheet = (s.APP / 'platforms.css').read_text('utf-8')
@@ -536,7 +534,7 @@ class ThemeTests(unittest.TestCase):
             path = themes.picture_paths(s, info[0], 'sample.png')[-1]
             path.parent.mkdir(parents=True)
             Image.new('RGB', (160, 144), 'navy').save(path)
-            images = list(themes.images(s, None, 'test', [row], catalog.BUILTIN[0]))
+            images = list(themes.images(s, CardEngine(None), 'test', [row], catalog.BUILTIN[0]))
             self.assertEqual(len(images), 3)
             self.assertIn('/Nintendo - Game Boy/', images[0][0])
 

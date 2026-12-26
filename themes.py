@@ -1,5 +1,5 @@
-"""Install versioned XMB packs and render private cartridge labels on the NAS."""
-from contextlib import nullcontext
+"""Verify and install XMB resources. Themes supply all artwork and projection data."""
+from contextlib import contextmanager, nullcontext
 import hashlib
 import io
 import json
@@ -10,9 +10,9 @@ import time
 import urllib.request
 import zipfile
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageFont
 
-import cartridges
+from card_engine import CardEngine, KINDS
 import profiles
 import theme_catalog as catalog
 
@@ -89,6 +89,21 @@ def selection(s, body):
     return row
 
 
+def has_legacy_effects(saved):
+    """Some old file records have extra rendering markers after the three sources."""
+    return any(isinstance(v, list) and len(v) > 3 for v in saved.get('files', {}).values())
+
+
+def verify_upgrade(s, row):
+    """Do not replace an installed design with a flat fallback from a stale index."""
+    catalog.validate_selection(row)
+    if 'cards' not in row:
+        saved = s.read_json(s.STATE / 'theme-art.json', {})
+        previous = saved.get('theme', {})
+        if previous.get('pack') == row['pack'] and ('cards' in previous or has_legacy_effects(saved)):
+            raise ValueError('В каталоге нет данных для установленных карточек. Обновите каталог тем.')
+
+
 def queue(s, body):
     cache = s.read_json(s.STATE / 'profile-device.json', {})
     row = selection(s, body)
@@ -99,8 +114,11 @@ def queue(s, body):
     files = profiles.decode(cache['files'])
     if body.get('revision') != profiles.fingerprint(files):
         raise ValueError('Обновите сравнение с Apple TV.')
-    with package(s, row, True), wallpaper_pack(s, row):
-        pass
+    verify_upgrade(s, row)
+    with package(s, row, True) as pack, wallpaper_pack(s, row):
+        if 'cards' in row:
+            with compositor(s, row, pack):
+                pass
     s.atomic_json(s.STATE / 'theme-request.json',
                   dict(target=s.TARGET, signature=signature(files), created=s.now(), theme=row))
     s.event('«' + row['name'] + '» ожидает подключения RetroArch')
@@ -146,17 +164,25 @@ def folder(row):
     return f"downloads/RetroLibrary/xmb/{row['id']}/{row['pack'][:16]}"
 
 
-def archive(s, row, download, *, wallpapers=False):
+def archive(s, row, download, *, kind='pack'):
     catalog.validate_selection(row)
     key, release = row['id'], row['release']
-    digest = row['wallpapers' if wallpapers else 'pack']
-    if wallpapers:
-        key += '-wallpapers'
+    digest = row[kind]
     target = s.STATE / 'theme-packs' / (digest + '.zip')
     if not target.exists() and download:
-        url = f'{RELEASES}/v{release}/{key}-{release}.zip'
-        with urllib.request.urlopen(url, timeout=60) as response:
-            payload = response.read(16 * 1024**2 + 1)
+        store = catalog.local_store(s)
+        if kind == 'cards':
+            relative = f'catalog/cards/{digest}.zip'
+            url = catalog.SOURCE + relative
+        else:
+            suffix = '-wallpapers' if kind == 'wallpapers' else ''
+            relative = f'{key}{suffix}-{release}.zip'
+            url = f'{RELEASES}/v{release}/{relative}'
+        if store:
+            payload = catalog.read_local(store, relative, 16 * 1024**2)
+        else:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                payload = response.read(16 * 1024**2 + 1)
         if len(payload) > 16 * 1024**2 or hashlib.sha256(payload).hexdigest() != digest:
             raise ValueError('Не совпадает контрольная сумма пакета темы')
         target.parent.mkdir(exist_ok=True)
@@ -178,7 +204,7 @@ def archive(s, row, download, *, wallpapers=False):
 def wallpaper_pack(s, row):
     if 'wallpapers' not in row:
         return nullcontext()
-    pack = archive(s, row, True, wallpapers=True)
+    pack = archive(s, row, True, kind='wallpapers')
     try:
         names = pack.namelist()
         if not names or not set(names) <= WALLPAPER_NAMES or len(names) != len(set(names)):
@@ -244,107 +270,11 @@ def artwork(s, games):
             yield game, system, name, None
 
 
-# Only reshape the recessed plastic on known 976 x 896 templates. Other packs
-# keep their own label coordinates, including future custom layouts.
-def fit_window(canvas, system, window, ratio):
-    x, y, w, h = window
-    if canvas.size != (976, 896):
-        return window
-    if system == 'NES' and window == (382, 92, 364, 570) and .60 <= ratio <= .74:
-        width = min(416, round(h * ratio))
-        left = min(576 - width // 2, 778 - width)
-        # The vent ends at x=344, the outside edge starts at x=792.
-        # Move the recess and its accent stripe together, leaving both intact.
-        box = (x - 16, 54, x + w + 16, 722)
-        patch = canvas.crop(box)
-        if left > x or left + width < x + w:
-            # Extend plain plastic over the old border.
-            canvas.paste(canvas.crop((353, 54, 365, 722)).resize((396, 668)), (366, 54))
-        canvas.paste(patch.resize((width + 32, patch.height), Image.Resampling.LANCZOS),
-                     (left - 16, box[1]))
-        return left, y, width, h
-    if system == 'DOS' and window == (248, 322, 480, 472) and .45 <= ratio <= .855:
-        frame = canvas.crop((228, 304, 748, 839))
-        canvas.paste(frame.resize((520, 549), Image.Resampling.LANCZOS), (228, 290))
-        return x, y - 14, w, h + 14
-    return window
-
-
-def dos_label(cover, size, key):
-    """Fill the unused strip of a portrait floppy label without cropping the art."""
-    w, h = size
-    gap = w - cover.width
-    paper, ink = '#f6efdb', '#161c31'
-    accent = {'night-air': '#d92240', 'sakura': '#a9263b', 'neon-sunset': '#af1771',
-              'silent-peaks': '#18715c', 'moon-base': '#2b55a1'}.get(key, '#d92240')
-    label = Image.new('RGBA', size, paper)
-    draw = ImageDraw.Draw(label)
-    draw.rectangle((gap-5, 0, w-1, h-1), fill=ink)
-    draw.rectangle((0, 0, gap-6, 16), fill=accent)
-    draw.rectangle((0, h-14, gap-6, h-1), fill=accent)
-    for j, color in enumerate(('#eb4329', '#edaa22', '#178f78', '#1974b4')):
-        draw.rectangle((9, 36+j*9, gap-15, 44+j*9), fill=color)
-    mid = (gap-5)//2
-    # Pillow bundles this scalable face even in the minimal NAS container.
-    face = ImageFont.load_default(size=min(77, round((gap-16)*.96)))
-    text = 'MS-DOS'
-    bounds = face.getbbox(text, stroke_width=1)
-    mark = Image.new('RGBA', (bounds[2]-bounds[0], bounds[3]-bounds[1]))
-    ImageDraw.Draw(mark).text((-bounds[0], -bounds[1]), text, font=face,
-                              fill=ink, stroke_width=1, stroke_fill=ink)
-    mark = mark.transpose(Image.Transpose.ROTATE_270)
-    label.alpha_composite(mark, (mid-mark.width//2, 232-mark.height//2))
-    cx, cy = mid, h-65
-    draw.rounded_rectangle((cx-28, cy-28, cx+28, cy+28), 5, outline=ink, width=4)
-    draw.rectangle((cx-16, cy-28, cx+16, cy-11), fill=ink)
-    draw.rectangle((cx+5, cy-25, cx+11, cy-15), fill=paper)
-    draw.rectangle((cx-18, cy, cx+18, cy+27), fill=ink)
-    for offset in (6, 13):
-        draw.rectangle((cx-13, cy+offset, cx+13, cy+offset+2), fill=paper)
-    label.alpha_composite(cover, (gap, 0))
-    return label
-
-
-def thumbnail(pack, game, system, path, key=None):
-    with Image.open(io.BytesIO(pack.read(f'shells/{system}.png'))) as src:
-        canvas = src.convert('RGBA')
-    window = tuple(json.loads(pack.read('labels.json'))[system])
-    platform = game['system']
-    if path:
-        with Image.open(path) as src:
-            if src.width * src.height > 16000000:
-                raise ValueError('Слишком большое изображение для темы')
-            x, y, w, h = fit_window(canvas, platform, window, src.width / src.height)
-            k = min(w / src.width, h / src.height)
-            cover = src.convert('RGBA').resize((max(1, round(src.width*k)), max(1, round(src.height*k))),
-                                               Image.Resampling.LANCZOS)
-        if platform == 'DOS' and (w, h) == (480, 486) and w-cover.width >= 64 and cover.height == h:
-            label = dos_label(cover, (w, h), key)
-        else:
-            # Show the recessed frame through the margins instead of dark filler.
-            x += (w - cover.width)//2
-            y += (h - cover.height)//2
-            w, h = cover.size
-            label = Image.new('RGBA', (w, h), '#141325')
-            label.alpha_composite(cover)
-    else:
-        x, y, w, h = window
-        label = Image.new('RGBA', (w, h), '#141325')
-        text = game['label']
-        draw = ImageDraw.Draw(label)
-        font = pack.read('font.ttf')
-        size = min(45, h//2)
-        face = ImageFont.truetype(io.BytesIO(font), size)
-        while size > 10 and draw.textlength(text, font=face) > w - 14:
-            size -= 1
-            face = ImageFont.truetype(io.BytesIO(font), size)
-        draw.text((w//2, h//2), text, fill='#fff4dd', font=face, anchor='mm')
-    mask = Image.new('L', (w, h))
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w-1, h-1), radius=7, fill=255)
-    canvas.paste(label, (x, y), mask)
-    if key == 'after-credits' and cartridges.LABELS.get(platform) == window:
-        return cartridges.render(canvas, platform)
-    return canvas
+@contextmanager
+def compositor(s, row, pack):
+    """Only the locally reviewed reader sees the declarative layers, never theme code."""
+    with archive(s, row, True, kind='cards') if 'cards' in row else nullcontext() as recipe:
+        yield CardEngine(pack, recipe)
 
 
 def picture_paths(s, system, name):
@@ -352,81 +282,43 @@ def picture_paths(s, system, name):
             for kind in ('Named_Snaps', 'Named_Titles', 'Named_Boxarts')]
 
 
-def read_frame(path):
-    if not path.is_file():
+def ready_paths(s, row, db, name):
+    """Optional prebuilt PNGs take priority as a complete set for one game."""
+    if not row:
         return None
-    with Image.open(path) as src:
-        if src.width * src.height > 16000000:
-            raise ValueError('Слишком большое изображение для карусели')
-        src.thumbnail((900, 650), Image.Resampling.LANCZOS)
-        return src.convert('RGBA')
+    edition = row.get('cards', row['pack'])
+    prefix = f'theme-ready/{edition}/thumbnails/{db}'
+    files = {k: s.safe_path(s.STATE, f'{prefix}/{k}/{name}') for k in KINDS}
+    if not any(path.exists() for path in files.values()):
+        return None
+    if not all(path.is_file() for path in files.values()):
+        raise ValueError('Неполный комплект миниатюр: ' + db + '/' + name)
+    return files
 
 
-def carousel(shell, frames, key, page):
-    """Three native XMB preview modes, each a complete standalone PNG."""
-    accent, edge = {
-        'night-air': ('#ffda60', '#201638'), 'sakura': ('#b42d41', '#fff0d9'),
-        'neon-sunset': ('#61faff', '#331037'), 'silent-peaks': ('#ffbd50', '#143e39'),
-        'moon-base': ('#ff8641', '#152434'),
-    }.get(key, ('#ffffff', '#182333'))
-    screen, title, cover = frames
-    if screen is None and title is None:
-        return shell
-    canvas = Image.new('RGBA', (1000, 1152))
-    draw = ImageDraw.Draw(canvas)
+def read_ready(path):
+    if path.stat().st_size > 16 * 1024**2:
+        raise ValueError('Слишком большая миниатюра')
+    data = path.read_bytes()
+    with Image.open(io.BytesIO(data), formats=['PNG']) as img:
+        if img.width > 3840 or img.height > 2160 or img.is_animated:
+            raise ValueError('Недопустимый размер миниатюры')
+        img.load()
+    return data
 
-    def paste(image, cx, cy, width, height):
-        scale = min(width / image.width, height / image.height)
-        size = (max(1, round(image.width*scale)), max(1, round(image.height*scale)))
-        method = Image.Resampling.NEAREST if scale >= 1.65 else Image.Resampling.LANCZOS
-        img = image.resize(size, method)
-        canvas.alpha_composite(img, (cx - size[0]//2, cy - size[1]//2))
 
-    def tile(image, cx, cy, w, h, focused):
-        if image is None:
-            return
-        x, y = cx-w//2, cy-h//2
-        radius = 4 if key == 'night-air' else 17
-        draw.rounded_rectangle((x-8, y-8, x+w+8, y+h+8), radius, fill=edge,
-                               outline=accent if focused else '#faf0df', width=6 if focused else 4)
-        draw.rectangle((x, y, x+w, y+h), fill='#090b17')
-        paste(image, cx, cy, w, h)
-
-    if page == 0:
-        paste(shell, 500, 399, 932, 834)
-        if title is not None and screen is not None:
-            tile(title, 273, 939, 414, 294, False)
-            tile(screen, 727, 939, 414, 294, True)
+def images(s, engine, root, games, row):
+    for game, db, name, _ in artwork(s, games):
+        ready = ready_paths(s, row, db, name)
+        if ready:
+            pages = ((kind, read_ready(path)) for kind, path in ready.items())
         else:
-            tile(screen or title, 500, 939, 450, 294, True)
-    else:
-        paste(shell, 500, 244, 560, 482)
-        center, side = (screen, title) if page == 1 else (title, screen)
-        tile(side, 138, 792, 240, 178, False)
-        tile(cover, 862, 792, 240, 178, False)
-        tile(center or side, 500, 781, 728, 552, True)
-    for j in range(3):
-        cx = 500 + (j-1)*47
-        width = 16 if j == page else 9
-        draw.rounded_rectangle((cx-width, 1112, cx+width, 1130), 9,
-                               fill=accent if j == page else '#fff1de', outline=edge, width=3)
-    return canvas
-
-
-def images(s, pack, root, games, row):
-    for game, system, name, path in artwork(s, games):
-        if system in SHELLS:
-            shell = thumbnail(pack, game, system, path, row['id'])
-        else:
-            # Newly registered systems can use their native cover until a shell is designed.
-            shell = read_frame(path) if path else None
-            if shell is None:
-                continue
-        frames = [read_frame(p) for p in picture_paths(s, system, name)]
-        for page, kind in enumerate(('Named_Boxarts', 'Named_Snaps', 'Named_Titles')):
-            output = io.BytesIO()
-            carousel(shell, frames, row['id'], page).save(output, 'PNG', compress_level=2)
-            yield f'{root}/thumbnails/{system}/{kind}/{name}', output.getvalue()
+            if engine is None:
+                raise ValueError('Изменился комплект готовых миниатюр. Повторите синхронизацию.')
+            paths = {path.parent.name: path for path in picture_paths(s, db, name)}
+            pages = engine.render(db, game['label'], paths)
+        for kind, data in pages:
+            yield f'{root}/thumbnails/{db}/{kind}/{name}', data
 
 
 def wallpaper_directory(root, row):
@@ -435,7 +327,7 @@ def wallpaper_directory(root, row):
     return path + '/' + row['wallpapers'][:16] if 'wallpapers' in row else path
 
 
-def resources(s, row, games, root):
+def resources(s, row, games, root, settings):
     with package(s, row, True) as pack, wallpaper_pack(s, row) as scenes:
         for name in ('font.ttf', 'OFL.txt', 'menu.png'):
             yield root + '/' + name, pack.read(name)
@@ -445,7 +337,10 @@ def resources(s, row, games, root):
         playlists = {db + '.png' for db, *_ in s.SYSTEMS.values()}
         for name in sorted(playlists | supplied):
             yield directory + '/' + name, scenes.read(name) if name in supplied else playlist
-        yield from images(s, pack, root, games, row)
+        if games or 'cards' in row:
+            with compositor(s, row, pack) as engine:
+                settings['xmb_shadows_enable'] = str(engine.style['shadows']).lower()
+                yield from images(s, engine, root, games, row)
         if 'ATTRIBUTION.txt' in pack.namelist():
             yield root + '/ATTRIBUTION.txt', pack.read('ATTRIBUTION.txt')
         for path in sorted(pack.namelist()):
@@ -493,39 +388,51 @@ def install(s, dav, files):
     return count
 
 
-def sources(s, games, key=None):
-    def stamp(path):
-        return [path.stat().st_mtime_ns, path.stat().st_size] if path.is_file() else None
+def sources(s, games, row=None):
+    """Pin output to the content and the input files, independent of theme IDs."""
     result = {}
     for game, db, name, _ in artwork(s, games):
-        stamps = [stamp(p) for p in picture_paths(s, db, name)]
-        if game['system'] != 'PlayStation':
-            stamps.append('fitted-label-v1')
-        if key == 'after-credits' and game['system'] in cartridges.LABELS:
-            stamps.append('perspective-25-v1')
-        result[f'{db}/{name}'] = stamps
+        ready = ready_paths(s, row, db, name)
+        files = ready.values() if ready else picture_paths(s, db, name)
+        result[f'{db}/{name}'] = dict(
+            format=1, mode='ready' if ready else 'local', title=game['label'],
+            pack=row.get('pack') if row else None, cards=row.get('cards') if row else None,
+            inputs=[s.digest(p) if p.is_file() else None for p in files])
     return result
 
 
 def sync_art(s, dav, games):
-    """Only update cartridges when selection or source artwork changed."""
+    """Keep installed companions pinned. Migrate old state only for the same base ZIP."""
     state = s.STATE / 'theme-art.json'
     saved = s.read_json(state, {})
     if not saved.get('carousel'):
         return
     row = saved['theme']
+    catalog.validate_selection(row)
+    if 'cards' not in row:
+        # A previous installer generated its own projections. Never silently flatten
+        # those thumbnails while waiting for the matching data to arrive.
+        upgrade = next((r for r in catalog.cached(s)['themes']
+                        if r['pack'] == row['pack'] and 'cards' in r), None)
+        if upgrade:
+            row = dict(row, cards=upgrade['cards'])
+        elif has_legacy_effects(saved):
+            return
     root = BASE if saved.get('slot') == BASE else folder(row)
-    current = sources(s, games, row['id'])
-    changed = {key for key in current if key not in saved['files'] or saved['files'][key] != current[key]}
+    current = sources(s, games, row)
+    changed = {key for key, stamp in current.items() if stamp != saved['files'].get(key)}
     if changed:
         files = profiles.read_device(s, dav)
         if profiles.parse(files[config(files)]).get('thumbnails_directory') != ROOT + root + '/thumbnails':
             return
         selected = [game for game, db, name, _ in artwork(s, games) if db + '/' + name in changed]
-        with package(s, row, True) as pack:
-            count = install(s, dav, images(s, pack, root, selected, row))
-        s.event('Обновлено картриджей: ' + str(count // 3))
-    if current != saved['files']:
+        if all(current[key]['mode'] == 'ready' for key in changed):
+            count = install(s, dav, images(s, None, root, selected, row))
+        else:
+            with package(s, row, True) as pack, compositor(s, row, pack) as engine:
+                count = install(s, dav, images(s, engine, root, selected, row))
+        s.event('Обновлено комплектов миниатюр: ' + str(count // 3))
+    if current != saved['files'] or row != saved['theme']:
         s.atomic_json(state, dict(theme=row, files=current, slot=root, carousel=True))
 
 
@@ -536,6 +443,7 @@ def apply(s, dav, current, row, items, cache):
     existing = active(current)
     count = 0
     if choice != 'original':
+        verify_upgrade(s, row)
         opts = profiles.parse(before)
         if opts.get('assets_directory', ROOT + 'assets').rstrip('/') != ROOT + 'assets':
             raise ValueError('Для темы требуется стандартная папка ресурсов RetroArch на tvOS')
@@ -545,14 +453,13 @@ def apply(s, dav, current, row, items, cache):
         prefix = ROOT + root + '/'
         settings = dict(SETTINGS, xmb_font=prefix + 'font.ttf', menu_wallpaper=prefix + 'menu.png',
                         dynamic_wallpapers_directory=ROOT + wallpaper_directory(root, row),
-                        thumbnails_directory=prefix + 'thumbnails',
-                        xmb_shadows_enable='false' if choice == 'sakura' else 'true')
+                        thumbnails_directory=prefix + 'thumbnails')
         for channel, value in zip(('red', 'green', 'blue'), bytes.fromhex(row['color'])):
             settings['menu_font_color_' + channel] = str(value)
-        desired = profiles.update(before, settings)
         games = s.catalog()
-        stamps = sources(s, games, choice)
-        count = install(s, dav, resources(s, row, games, root))
+        stamps = sources(s, games, row)
+        count = install(s, dav, resources(s, row, games, root, settings))
+        desired = profiles.update(before, settings)
     elif existing != 'original':
         base = baseline(items)
         if not base:

@@ -87,6 +87,15 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(FakeDAV.publishes, [])
         self.assertIsNone(s.progress_snapshot()['progress'])
 
+    def test_bad_optional_theme_cannot_fail_library_sync(self):
+        self.file('downloads/Library/NES/new.nes')
+        with patch.object(s, 'DAV', FakeDAV), patch.object(s.themes, 'sync_art', side_effect=ValueError('bad card')):
+            s.scan_once()
+        self.assertIn('downloads/Library/NES/new.nes', FakeDAV.data)
+        self.assertEqual(s.status['phase'], 'idle')
+        self.assertFalse(s.status['error'])
+        self.assertIn('bad card', str(s.status['events']))
+
     def test_progress_for_nested_discs_art_and_selection(self):
         prefix = 'downloads/Library/PlayStation/'
         self.file(prefix + 'set.m3u', b'disc.cue\n')

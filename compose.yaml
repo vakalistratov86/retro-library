@@ -13,6 +13,7 @@ services:
       APPLE_TV_HOST: "${APPLE_TV_HOST:?Set APPLE_TV_HOST in .env}"
       SYNC_INTERVAL: "${SYNC_INTERVAL:-60}"
       METADATA_ENABLED: "${METADATA_ENABLED:-true}"
+      THEME_CATALOG_ONLINE: "${THEME_CATALOG_ONLINE:-true}"
     volumes:
       - "${LIBRARY_PATH:-./data/library}:/library:rw"
       - "${STATE_PATH:-./data/state}:/state:rw"

@@ -146,7 +146,7 @@ const themeGallery=(()=>{
    $('style').replaceChildren(new Option('Все стили',''));
    for(const name of new Set(rows.map(t=>t.style)))$('style').add(new Option(name,name));
    if(rows.some(t=>t.style===style))$('style').value=style;
-   $('reload-themes').title='Обновить с GitHub · Последняя проверка '+date(checked);
+   $('reload-themes').title='Обновить каталог · Последняя проверка '+date(checked);
   }catch(e){issue=e.message}
   finally{
    loading=false;$('reload-themes').disabled=false;$('reload-themes').textContent='Обновить каталог';
