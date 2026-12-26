@@ -78,6 +78,7 @@ The browser polls `GET /api/progress` once per second while visible. **Пере�
 | `STATE_PATH` | `./data/state` | Private profiles, metadata, selection, backups and recovery history |
 | `SYNC_INTERVAL` | `60` | Seconds between synchronization passes |
 | `METADATA_ENABLED` | `true` | Background lookup for newly uploaded/unprocessed games |
+| `THEME_CATALOG_ONLINE` | `true` | Allow GitHub requests for themes when no local catalog is present |
 
 The Python process also accepts `LIBRARY_ROOT`, `STATE_ROOT`, `PORT` and `BACKUP_DESTINATIONS`. See [direct backup destinations](docs/backup-recovery.md#direct-nas-drive-destinations).
 

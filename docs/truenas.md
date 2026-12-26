@@ -3,13 +3,13 @@
 Use a SCALE release with Docker-based Custom Apps. The initial deployment was tested on 24.10.2.4; screen labels and supported Compose options may differ in newer releases.
 
 1. Create persistent directories/datasets for the library and application state. Set ownership to the UID/GID that will run the container. Do not grant the app a Docker socket or unrestricted access to all pools.
-2. Clone the repository into a dedicated source directory on the NAS and build `retro-library:1.8.2` with `docker build -t retro-library:1.8.2 .`.
+2. Use the source from this branch in a dedicated directory and build `retro-library:1.9.0-dev` with `docker build -t retro-library:1.9.0-dev .`. Keep the prior image for rollback. To test offline themes, unpack the [local catalog](profiles.md#choosing-a-source) into the state directory first.
 3. In **Apps → Discover Apps → Custom App / Install via YAML**, use the example below. Replace all placeholders before installing.
 
 ```yaml
 services:
   retro-library:
-    image: retro-library:1.8.2
+    image: retro-library:1.9.0-dev
     pull_policy: never
     user: "1000:1000"
     restart: unless-stopped
@@ -22,6 +22,7 @@ services:
       APPLE_TV_HOST: "192.0.2.10" # Replace with the Apple TV address
       SYNC_INTERVAL: "60"
       METADATA_ENABLED: "true"
+      THEME_CATALOG_ONLINE: "true"
     volumes:
       - /mnt/POOL/retro-library/library:/library:rw
       - /mnt/POOL/retro-library/state:/state:rw
