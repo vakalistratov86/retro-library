@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.0 — 2026-12-26
+
+- Read verified XMB card layouts, printed strips and perspective layers without any theme-specific models in the service. Existing base and wallpaper ZIPs stay valid.
+- Support an offline theme store, optional prebuilt thumbnails and cache-only mode via `THEME_CATALOG_ONLINE=false`. A theme failure no longer changes the result of syncing the game library.
+- Keep installed and queued archives pinned by digest. Use the [2.3.0 catalog](docs/profiles.md#choosing-a-source) for the full design.
+
 ## 1.8.2 — 2026-12-25
 
 - Turn the After Credits DOS floppy and PlayStation jewel case by 25° with the fitted artwork. Scale each rim to the thickness of the original media.

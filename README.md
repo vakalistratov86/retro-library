@@ -7,9 +7,13 @@ A self-hosted library manager for **RetroArch on Apple TV**, designed for TrueNA
 
 **[Русская инструкция](docs/README.ru.md)** · [TrueNAS installation](docs/truenas.md) · [Backup and recovery](docs/backup-recovery.md) · [Security](SECURITY.md)
 
-**Six XMB themes.** Open **Конфигурации → Каталог тем** to preview a theme, filter by style and save favorites. [After Credits](https://github.com/vakalistratov86/retroarch-themes/tree/main/after-credits) installs a different background for each playlist. XMB changes the scene as you switch systems. If you installed the theme before 1.8.0, refresh the catalog and choose **Проверить файлы** once.
+**[Retro Library 1.9.0](https://github.com/vakalistratov86/retro-library/releases/tag/v1.9.0)** · [Standalone themes 2.3.0](https://github.com/vakalistratov86/retroarch-themes/releases/tag/v2.3.0) · [Offline catalog ZIP](https://github.com/vakalistratov86/retroarch-themes/releases/download/v2.3.0/theme-store.zip)
 
-Each pack includes a Cyrillic font, 232 icons and five media templates. The NAS adds a title screen and gameplay frame from your library. Use **Start** for fullscreen, then **Search** (RetroPad X) to cycle the views. The [public catalog](https://github.com/vakalistratov86/retroarch-themes) refreshes on startup and every 15 minutes. Only a confirmed selection changes the Apple TV. See [setup, offline use and rollback](docs/profiles.md#xmb-themes).
+**Six XMB themes.** Open **Конфигурации → Каталог тем** to preview a theme, filter by style and save favorites. [After Credits](https://github.com/vakalistratov86/retroarch-themes/tree/main/after-credits) installs a different background for each playlist. XMB changes the scene as you switch systems. After upgrading, refresh the catalog, select the theme and choose **Проверить файлы** to update an existing installation. Fully close and reopen RetroArch after verification.
+
+Each pack includes a Cyrillic font, 232 icons and five media templates. The NAS can transfer finished PNGs or compose cards locally using data from the selected pack. Use **Start** for fullscreen, then **Search** (RetroPad X) to cycle the views.
+
+The library runs independently of the theme repository. You can use the [public catalog](https://github.com/vakalistratov86/retroarch-themes), load a complete `theme-store` in the state directory or disable online theme requests with `THEME_CATALOG_ONLINE=false`. The 2.3.0 catalog supplies the card layouts and projections. Existing resource packs retain their original release numbers. See [setup, offline use and rollback](docs/profiles.md#xmb-themes).
 
 Platform filters use color wordmarks. Game cards place the same marks on compact white badges at the upper-left corner of each cover. Badges are 24 px tall and adapt to the width of each logo. The app bundles 107 marks for offline use and matches them by RetroArch database name. Uploads and cartridge templates currently cover the five systems below.
 
@@ -76,6 +80,7 @@ The browser polls `GET /api/progress` once per second while visible. **Пере�
 | `STATE_PATH` | `./data/state` | Private profiles, metadata, selection, backups and recovery history |
 | `SYNC_INTERVAL` | `60` | Seconds between synchronization passes |
 | `METADATA_ENABLED` | `true` | Background lookup for newly uploaded/unprocessed games |
+| `THEME_CATALOG_ONLINE` | `true` | Allow GitHub requests for themes when no local catalog is present |
 
 The Python process also accepts `LIBRARY_ROOT`, `STATE_ROOT`, `PORT` and `BACKUP_DESTINATIONS`. See [direct backup destinations](docs/backup-recovery.md#direct-nas-drive-destinations).
 
@@ -116,7 +121,7 @@ The application uses Python's standard-library HTTP server and a background work
 
 ## Upgrading
 
-Create a backup in the UI first, retain both data directories, then:
+Create a verified backup in the UI and retain both data directories. From a checkout on the main branch run
 
 ```sh
 git pull --ff-only

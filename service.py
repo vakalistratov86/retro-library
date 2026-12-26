@@ -393,7 +393,11 @@ def scan_once():
             status.update(phase='idle', current=None, checked=now(), last_success=now())
         server = sys.modules[__name__]
         themes.run_pending(server, dav)
-        themes.sync_art(server, dav, games)
+        try:
+            themes.sync_art(server, dav, games)
+        except Exception as exc:
+            # Optional artwork must never mark a successful library backup/sync as failed.
+            event('Не удалось обновить миниатюры темы: ' + str(exc))
     except Exception as exc:
         with lock:
             status.update(online=connected, phase='error' if connected else 'waiting', current=None, error=str(exc), checked=now())
@@ -852,7 +856,7 @@ class Handler(BaseHTTPRequestHandler):
             elif parsed.path == '/api/progress':
                 self.json(progress_snapshot())
             elif parsed.path == '/health':
-                self.json({'ok': True, 'version': '1.8.2'})
+                self.json({'ok': True, 'version': '1.9.0'})
             elif parsed.path == '/api/themes':
                 self.json(theme_catalog.public(sys.modules[__name__]))
             elif parsed.path.startswith('/theme-preview/'):

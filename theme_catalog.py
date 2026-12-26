@@ -1,9 +1,11 @@
-"""Read the public XMB index. Verified packs are fetched from versioned GitHub releases."""
+"""Read a local XMB store or the public index and pin each selected archive."""
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import re
+import stat
 import threading
 import time
 import urllib.request
@@ -16,20 +18,13 @@ SOURCE = 'https://raw.githubusercontent.com/vakalistratov86/retroarch-themes/mai
 SLUG = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
 HASH = re.compile(r'[a-f0-9]{64}')
 DEFAULTS = json.loads(Path(__file__).with_name('theme_defaults.json').read_text('utf-8'))
-LOCAL_TITLES = {
-    'night-air': ('Ночной эфир', 'Пиксельная'),
-    'sakura': ('Сакура', 'Японская'),
-    'neon-sunset': ('Неоновый закат', 'Ретровейв'),
-    'silent-peaks': ('Тихие вершины', 'Природа'),
-    'moon-base': ('Лунная база', 'Космос'),
-    'after-credits': ('After Credits', 'Затерянные миры'),
-}
+COMPANIONS = ('wallpapers', 'cards')
 
 
 def localized(item):
-    if item['id'] not in LOCAL_TITLES:
+    if item['id'] not in DEFAULTS['titles']:
         return item
-    name, style = LOCAL_TITLES[item['id']]
+    name, style = DEFAULTS['titles'][item['id']]
     return dict(item, name=name, style=style)
 
 
@@ -58,24 +53,27 @@ def validate(doc):
                 or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', row['release'])):
             raise ValueError('Некорректная запись темы')
         ids.add(key)
-    # Keep schema 2 rows unchanged so clients without wallpaper support can
-    # still read the same catalog. Bind each companion to an exact base ZIP.
-    wallpapers = doc.get('wallpapers', {})
+    # Keep schema 2 rows unchanged for older clients. Each optional asset
+    # is tied to an exact base ZIP and cannot double as another type of ZIP.
     packs = {row['pack'] for row in rows}
-    if not isinstance(wallpapers, dict) or any(
-            key not in packs or not isinstance(digest, str) or not HASH.fullmatch(digest)
-            or digest in packs for key, digest in wallpapers.items()):
-        raise ValueError('Некорректный список фонов плейлистов')
+    used = set(packs)
+    for kind in COMPANIONS:
+        mapping = doc.get(kind, {})
+        if not isinstance(mapping, dict) or any(
+                key not in packs or not isinstance(digest, str) or not HASH.fullmatch(digest)
+                or digest in used for key, digest in mapping.items()):
+            raise ValueError(f'Некорректный список архивов темы ({kind})')
+        used.update(mapping.values())
     return rows
 
 
 def validate_selection(item):
     """Recheck a pinned selection, including one read from the offline queue."""
+    if not isinstance(item, dict) or not isinstance(item.get('pack'), str):
+        raise ValueError('Некорректная запись темы')
     row = dict(item)
-    extra = {}
-    if 'wallpapers' in row:
-        extra[row.get('pack')] = row.pop('wallpapers')
-    validate(dict(schema=2, themes=[row], wallpapers=extra))
+    extra = {kind: {row['pack']: row.pop(kind)} for kind in COMPANIONS if kind in row}
+    validate(dict(schema=2, themes=[row], **extra))
 
 
 def stored_index(s):
@@ -84,12 +82,13 @@ def stored_index(s):
 
 
 def cached(s):
-    index = stored_index(s)
-    # A selection, including its version and offline queue entry, pins both ZIPs.
-    wallpapers = index.pop('wallpapers', {})
-    if wallpapers:
-        index['themes'] = [dict(row, wallpapers=wallpapers[row['pack']])
-                           if row['pack'] in wallpapers else row for row in index['themes']]
+    index = dict(stored_index(s))
+    # Include every companion digest in the UI version and any queued selection.
+    for kind in COMPANIONS:
+        mapping = index.pop(kind, {})
+        if mapping:
+            index['themes'] = [dict(row, **{kind: mapping[row['pack']]})
+                               if row['pack'] in mapping else row for row in index['themes']]
     return index
 
 
@@ -102,23 +101,65 @@ def find(s, key):
     raise ValueError('Тема больше не доступна. Обновите каталог.')
 
 
-def fetch(path, limit):
-    with urllib.request.urlopen(SOURCE + path, timeout=15) as response:
-        data = response.read(limit + 1)
+def unlinked(path):
+    if path.is_symlink() or path.is_junction():
+        raise ValueError('Ссылки в локальном каталоге тем запрещены')
+    return path
+
+
+def local_store(s):
+    """Local or explicitly offline installations never contact GitHub for themes."""
+    store = unlinked(s.STATE / 'theme-store')
+    marker = store / 'catalog.json'
+    try:
+        mode = marker.lstat().st_mode
+    except FileNotFoundError:
+        return None if os.getenv('THEME_CATALOG_ONLINE', 'true').lower() == 'true' else store
+    if not stat.S_ISREG(mode):
+        raise ValueError('Ожидается обычный файл theme-store/catalog.json')
+    return store
+
+
+def bounded_read(stream, limit):
+    data = stream.read(limit + 1)
     if len(data) > limit:
         raise ValueError('Превышен размер файла темы')
     return data
 
 
-def asset(s, item, kind):
-    key, digest = item['id'], item[kind]
-    if kind != 'preview' or not SLUG.fullmatch(key) or not HASH.fullmatch(digest):
+def read_local(store, relative, limit):
+    """Read one bounded, regular file from the local mirror, without following links."""
+    if not isinstance(relative, str):
+        raise ValueError('Недопустимый путь к файлу темы')
+    path = unlinked(store)
+    for part in relative.split('/'):
+        if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._-]*', part) or part.endswith('.'):
+            raise ValueError('Недопустимый путь к файлу темы')
+        path = unlinked(path / part)
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError('Ожидается обычный файл темы')
+    with path.open('rb') as stream:
+        return bounded_read(stream, limit)
+
+
+def fetch(path, limit):
+    with urllib.request.urlopen(SOURCE + path, timeout=15) as response:
+        return bounded_read(response, limit)
+
+
+def asset(s, item, kind, store=None):
+    key, digest = item.get('id'), item.get(kind)
+    if (kind != 'preview' or not isinstance(key, str) or not SLUG.fullmatch(key)
+            or not isinstance(digest, str) or not HASH.fullmatch(digest)):
         raise ValueError('Неверный ресурс')
     path = s.STATE / 'theme-assets' / (digest + '.png')
     with _files[int(digest[0], 16)]:
         if path.is_file() and s.digest(path) == digest:
             return path
-        raw = fetch(f'catalog/{key}/{kind}-{digest}.png', 2 * 1024**2)
+        if store is None:
+            store = local_store(s)
+        relative = f'catalog/{key}/{kind}-{digest}.png'
+        raw = read_local(store, relative, 2 * 1024**2) if store else fetch(relative, 2 * 1024**2)
         if hashlib.sha256(raw).hexdigest() != digest:
             raise ValueError('Контрольная сумма изображения не совпадает')
         with Image.open(io.BytesIO(raw), formats=['PNG']) as image:
@@ -158,19 +199,24 @@ def refresh(s):
         return
     try:
         try:
-            doc = json.loads(fetch('catalog.json', 512 * 1024))
+            store = local_store(s)
+            if store and not (store / 'catalog.json').exists():
+                # Cache-only mode. There is no mirror to poll or preview to prefetch.
+                return
+            raw = read_local(store, 'catalog.json', 512 * 1024) if store else fetch('catalog.json', 512 * 1024)
+            doc = json.loads(raw)
             rows = validate(doc)
-            result = dict(themes=[localized(item) for item in rows], wallpapers=doc.get('wallpapers', {}),
-                          checked=s.now(), error='')
+            result = dict(themes=[localized(item) for item in rows], checked=s.now(), error='',
+                          **{kind: doc.get(kind, {}) for kind in COMPANIONS})
         except Exception as exc:
-            result = dict(stored_index(s), error='Нет обновления с GitHub. Показываем сохранённые темы.')
+            result = dict(stored_index(s), error='Не удалось обновить каталог. Показываем сохранённые темы.')
             s.event('Каталог тем: ' + str(exc))
         s.atomic_json(s.STATE / 'theme-index-v2.json', result)
         if not result['error']:
             # Cache previews separately so a single missing image cannot hide the entire list.
             def warm(row):
                 try:
-                    asset(s, row, 'preview')
+                    asset(s, row, 'preview', store)
                 except Exception:
                     return False
                 return True
