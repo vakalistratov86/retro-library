@@ -322,7 +322,7 @@ def images(s, engine, root, games, row):
 
 
 def wallpaper_directory(root, row):
-    # Isolate bonus playlists from other themes even in the shared legacy slot.
+    # Keep the canonical directory specific to the pinned wallpaper pack.
     path = root + '/wallpapers'
     return path + '/' + row['wallpapers'][:16] if 'wallpapers' in row else path
 
@@ -335,8 +335,21 @@ def resources(s, row, games, root, settings):
         directory = wallpaper_directory(root, row)
         supplied = set(scenes.namelist()) if scenes else set()
         playlists = {db + '.png' for db, *_ in s.SYSTEMS.values()}
-        for name in sorted(playlists | supplied):
-            yield directory + '/' + name, scenes.read(name) if name in supplied else playlist
+        names = playlists | supplied
+        for name in sorted(names):
+            data = scenes.read(name) if name in supplied else playlist
+            yield directory + '/' + name, data
+            # tvOS can save the old Night Air directory from memory on exit.
+            if root == BASE and scenes:
+                yield BASE + '/wallpapers/' + name, data
+        if root == BASE:
+            # Replace our previous bonus scenes with this theme's generic
+            # background. Leave all other files in the shared folder alone.
+            owned = s.read_json(s.STATE / 'theme-owned.json', {})
+            for name in sorted(WALLPAPER_NAMES - names):
+                path = BASE + '/wallpapers/' + name
+                if path in owned:
+                    yield path, playlist
         if games or 'cards' in row:
             with compositor(s, row, pack) as engine:
                 settings['xmb_shadows_enable'] = str(engine.style['shadows']).lower()
