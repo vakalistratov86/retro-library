@@ -174,6 +174,9 @@ class ThemeTests(unittest.TestCase):
         self.assertEqual(self.dav.data[opts['menu_wallpaper'].removeprefix(themes.ROOT)], png('black'))
         for name in {db + '.png' for db, *_ in s.SYSTEMS.values()} | set(scenes):
             self.assertEqual(self.dav.data[folder + '/' + name], scenes.get(name, png()))
+        self.assertFalse(any(path.startswith(themes.BASE + '/') for path in self.dav.writes))
+        self.assertFalse(any(path.startswith(themes.folder(row) + '/wallpapers/')
+                             and not path.startswith(folder + '/') for path in self.dav.writes))
         writes = list(self.dav.writes)
         self.api_theme(info, row)
         self.assertEqual(self.dav.writes, writes)
@@ -184,6 +187,35 @@ class ThemeTests(unittest.TestCase):
         self.assertEqual(self.dav.data[old.removeprefix(themes.ROOT) + '/' + nes], png())
         self.send(legacy, 'original')
         self.assertEqual(self.dav.data[self.path], original)
+
+    def test_tvos_rewriting_wallpaper_directory_keeps_playlist_scenes(self):
+        download = self.wallpaper_download()
+        old = profiles.update(self.dav.data[self.path], themes.SETTINGS)
+        self.dav.data[self.path] = old
+        shared = themes.BASE + '/wallpapers/'
+        playlists = {db + '.png' for db, *_ in s.SYSTEMS.values()}
+        themes.install(s, self.dav, [(shared + name, png('grey')) for name in playlists])
+        self.dav.data[shared + 'Atari - 2600.png'] = b'personal'
+        bonus = 'Nintendo - Game Boy.png'
+        scenes = {'DOS.png': png('red'), s.SYSTEMS['NES'][0] + '.png': png('green'), bonus: png('blue')}
+        raw = archive(scenes.items())
+        download.return_value = io.BytesIO(raw)
+        row = self.load_catalog(raw)
+        self.api_theme(profiles.handle(s, 'refresh', {}), row)
+        tagged = shared + hashlib.sha256(raw).hexdigest()[:16] + '/'
+        self.assertEqual(profiles.parse(self.dav.data[self.path])['dynamic_wallpapers_directory'],
+                         themes.ROOT + tagged.rstrip('/'))
+
+        # tvOS may save the configuration it had in memory when the app exits.
+        self.dav.data[self.path] = old
+        for name in sorted(playlists | {bonus}):
+            expected = scenes.get(name, png())
+            self.assertEqual(self.dav.data[tagged + name], expected, tagged + name)
+            self.assertEqual(self.dav.data[shared + name], expected, shared + name)
+
+        self.send(profiles.handle(s, 'refresh', {}))
+        self.assertEqual(self.dav.data[shared + bonus], png())
+        self.assertEqual(self.dav.data[shared + 'Atari - 2600.png'], b'personal')
 
     def test_queued_wallpapers_pin_the_verified_archive(self):
         download = self.wallpaper_download()
