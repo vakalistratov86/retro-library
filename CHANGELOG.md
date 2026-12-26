@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.1
+
+- Preserve later games during web restore. Preview playlist merges, recover manual metadata and theme favorites, and roll back interrupted local replacements.
+- Check nested disc sets and ECWolf data dependencies. Separate synchronization, file presence, playlist status and core compatibility.
+- Add read-only SHA-256 verification for one selected game or the full sync plan, with visible evidence and conflict tracking.
+- Compare playlist changes, confirm the reviewed versions, and keep the previous device file before replacing a playlist.
+- Preserve the 1.9.0 data directories and profile format.
+
 ## 1.9.0 — 2026-12-26
 
 - Read verified XMB card layouts, printed strips and perspective layers without any theme-specific models in the service. Existing base and wallpaper ZIPs stay valid.

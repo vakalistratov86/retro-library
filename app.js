@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id);
 const escapeHTML=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const bytes=n=>{if(n===undefined||n===null)return '—';const units=['Б','КБ','МБ','ГБ','ТБ'];let i=0;while(n>=1024&&i<4){n/=1024;i++}return new Intl.NumberFormat('ru',{maximumFractionDigits:i>1?1:0}).format(n)+' '+units[i]};
 const date=t=>t?new Date(t).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'ещё нет';
-const states={present:'На Apple TV',missing:'В очереди',update:'Обновление',conflict:'Отличается',unknown:'Не проверено'};
+const states={blocked:'Нет комплекта на NAS',held:'Приостановлено',disabled:'Отключено',present:'На Apple TV',missing:'В очереди',update:'Обновление',conflict:'Отличается',unknown:'Не проверено'};
 const pill=s=>'<span class="pill '+escapeHTML(s)+'">'+(states[s]||'Не проверено')+'</span>';
 function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').hidden=true,6500)}
 async function post(url,data={}){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':state.csrf},body:JSON.stringify(data)});const body=await r.json();if(!r.ok)throw Error(body.error||'Ошибка запроса');return body}
@@ -15,7 +15,7 @@ function showView(view){selectedView=view;document.querySelectorAll('.view').for
  if(config&&state)profileUI.open();
  renderView()}
 function renderView(){if(!state)return;if(selectedView==='library')renderGames();if(selectedView==='bios')renderFiles();if(selectedView==='backup')renderBackups();if(selectedView==='activity')$('events').innerHTML=state.events.length?state.events.map(e=>'<div class="event"><time>'+date(e.time)+'</time><span>'+escapeHTML(e.message)+'</span></div>').join(''):'Событий пока нет.'}
-function gameState(g){const values=[g.path,...(g.dependencies||[])].map(p=>state.files[p]?.state||'unknown');for(const s of ['conflict','missing','update','unknown'])if(values.includes(s))return s;return 'present'}
+function gameState(g){if(!g.selected)return 'disabled';if(g.missing_files?.length)return 'blocked';const values=[g.path,...(g.dependencies||[])].map(p=>state.files[p]?.state||'unknown');for(const s of ['blocked','conflict','held','missing','update','unknown'])if(values.includes(s))return s;return 'present'}
 function platformIcon(system,badge=false){
  const platform=state.platforms?.[system]||system;
  const attrs=badge?'class="platform-icon system-label" title="'+escapeHTML(system)+'"':'class="platform-icon"';
@@ -36,7 +36,7 @@ function systemTabs(systems){
   renderGames();
  };
 }
-function renderFiles(){$('bios-table').innerHTML=state.bios.map(b=>'<tr><td>'+escapeHTML(b.path.split('/').pop())+'</td><td>'+bytes(b.size)+'</td><td><span class="pill '+(b.known_good?'present':b.known_good===false?'conflict':'')+'">'+(b.known_good?'MD5 совпадает':b.known_good===false?'MD5 не совпадает':'Нет эталона')+'</span></td><td>'+pill(state.files[b.path]?.state||'unknown')+'</td></tr>').join('')||'<tr><td colspan="4">BIOS пока нет</td></tr>';const filter=$('file-filter').value;$('files-table').innerHTML=state.inventory.filter(f=>!filter||f.state===filter).map(f=>'<tr><td class="path">'+escapeHTML(f.path)+'</td><td>'+bytes(f.size)+'</td><td>'+pill(f.state)+'</td></tr>').join('')||'<tr><td colspan="3">Нет файлов для этого фильтра</td></tr>'}
+function renderFiles(){renderPlaylistIssues();$('bios-table').innerHTML=state.bios.map(b=>'<tr><td>'+escapeHTML(b.path.split('/').pop())+'</td><td>'+bytes(b.size)+'</td><td><span class="pill '+(b.known_good?'present':b.known_good===false?'conflict':'')+'">'+(b.known_good?'MD5 совпадает':b.known_good===false?'MD5 не совпадает':'Нет эталона')+'</span></td><td>'+pill(state.files[b.path]?.state||'unknown')+'</td></tr>').join('')||'<tr><td colspan="4">BIOS пока нет</td></tr>';const filter=$('file-filter').value;$('files-table').innerHTML=state.inventory.filter(f=>!filter||f.state===filter).map(f=>'<tr><td class="path">'+escapeHTML(f.path)+'</td><td>'+bytes(f.size)+'</td><td>'+fileStatus(f)+'</td></tr>').join('')||'<tr><td colspan="3">Нет файлов для этого фильтра</td></tr>'}
 function renderBackups(){
  const sel=$('backup-destination'),old=sel.value;
  sel.innerHTML=state.destinations.map(d=>'<option value="'+escapeHTML(d.id)+'">'+escapeHTML(d.label)+' · свободно '+bytes(d.free)+'</option>').join('');
@@ -57,7 +57,7 @@ function renderBackups(){
   $('restore-saves').disabled=r.phase!=='ready'||!r.saves;
   if(r.phase==='ready'){
    $('restore-name').textContent=r.name;
-   $('restore-summary').textContent='Добавить: '+r.add+' · Заменить: '+r.replace+' · Без изменений: '+r.unchanged+'. Профили NAS: '+(r.profiles||0)+'. Настройки Apple TV: '+(r.settings||0)+'. Всего с сохранениями: '+r.saves+' файлов'+(r.capture?' от '+date(r.capture.captured):'')+'.';
+   $('restore-summary').textContent='Добавить: '+r.add+' · Заменить: '+r.replace+' · Без изменений: '+r.unchanged+'. Сохранится новых игр: '+(r.games_preserved||0)+'. Карточек в копии: '+(r.metadata_count||0)+'. Избранных тем в копии: '+(r.favorites_count||0)+'. Профили NAS: '+(r.profiles||0)+'. Настройки Apple TV: '+(r.settings||0)+'. Всего с сохранениями: '+r.saves+' файлов'+(r.capture?' от '+date(r.capture.captured):'')+'.';
   }
   $('restore-progress').textContent=(rp[r.phase]||'')+(r.rollback?' Текущие версии: '+r.rollback:'');
  }
@@ -87,6 +87,7 @@ function setMeter(key,done,total){
 }
 const categories={downloads:'Файлы игр',thumbnails:'Изображения',system:'BIOS',playlists:'Плейлисты'};
 function renderProgress({phase,online,error,checked,progress:p}){
+ renderVerification();
  const cur=p?.current, offline=phase==='waiting', failed=phase==='error', scanning=['starting','scanning'].includes(phase);
  const pending=p?Object.values(p.queue).reduce((a,b)=>a+b,0):null;
  const incomplete=p&&(p.conflicts||pending||p.games<p.games_total);
@@ -98,8 +99,8 @@ function renderProgress({phase,online,error,checked,progress:p}){
  let msg='';
  if(failed)msg='Ошибка синхронизации: '+error;
  else if(offline)msg='Откройте RetroArch на Apple TV. Сервис повторит проверку автоматически.';
- else if(p?.conflicts)msg='Файлов с отличиями: '+p.conflicts+'. Они сохранены без перезаписи. Подробнее в разделе «BIOS и файлы».';
- else if(step==='blocked')msg='Остались недоступные файлы. Проверьте комплектность дисков и дорожек на NAS.';
+ if(p?.conflicts)msg+=(msg?' ':'')+'Проблемных файлов: '+p.conflicts+'. Подробнее в разделе «BIOS и файлы».';
+ else if(step==='blocked'&&!msg)msg='Остались недоступные файлы. Проверьте комплектность дисков и дорожек на NAS.';
  $('connection-banner').textContent=msg;
  $('connection-banner').hidden=!msg;
  setMeter('games',p?.games,p?.games_total);
@@ -111,9 +112,9 @@ function renderProgress({phase,online,error,checked,progress:p}){
   blocked:'Восстановление не завершено',done:p?.files_total?'Восстановление завершено':'Нет файлов для восстановления'})[step]||'Восстановление на Apple TV';
  const eta=$('queue-eta');
  if(step==='done')eta.textContent=p?gameCount(p.games)+' и '+fileCount(p.files)+' на Apple TV':'Ожидаем первую сверку';
- else if(offline)eta.textContent=p?'Данные последней успешной сверки':'Ожидаем подключения';
+ else if(offline)eta.textContent=p?'Сверка от '+date(state.last_success):'Ожидаем подключения';
  else if(failed||step==='blocked')eta.textContent='Интервал проверки · '+state.interval+' с';
- else if(scanning)eta.textContent='Сверяем файлы';
+ else if(scanning)eta.textContent=state.verification?.phase==='running'?'SHA-256 · '+state.verification.done+' из '+state.verification.total:'Сверяем файлы';
  else if(cur?.stalled)eta.textContent='Ожидаем ответ Apple TV';
  else if(cur?.queue_eta!=null){
   const time=document.createElement('strong');
@@ -151,7 +152,7 @@ function renderProgress({phase,online,error,checked,progress:p}){
    badge.textContent=$('phase').textContent+' · '+$('percent').textContent;
   }else if(badge.classList.contains('transferring')){
    const game=state.games.find(g=>g.path===input.dataset.path);
-   if(game)badge.outerHTML=pill(gameState(game));
+   if(game)badge.outerHTML=gameBadge(game);
   }
  }
 }
@@ -172,7 +173,9 @@ async function pollProgress(){
   if(!response.ok)throw Error('Сервис недоступен');
   const data=await response.json();
   if(before===revision){
+   const finished=state.verification?.phase==='running'&&data.verification?.phase!=='running';
    Object.assign(state,data);
+   if(finished){await refresh();return}
    renderProgress(data);
   }
  }catch(e){if(before===revision)serviceError(e)}

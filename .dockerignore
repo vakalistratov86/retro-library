@@ -1,6 +1,11 @@
 *
 !requirements.txt
 !service.py
+!game_files.py
+!integrity.py
+!playlist_conflicts.py
+!backup_merge.py
+!verification.js
 !profiles.py
 !themes.py
 !card_engine.py

@@ -1,7 +1,7 @@
 services:
   retro-library:
     build: .
-    image: retro-library:1.9.0
+    image: retro-library:1.9.1
     user: "${PUID:-1000}:${PGID:-1000}"
     restart: unless-stopped
     read_only: true
@@ -11,6 +11,7 @@ services:
       - "${BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-30808}:8080"
     environment:
       APPLE_TV_HOST: "${APPLE_TV_HOST:?Set APPLE_TV_HOST in .env}"
+      RETROARCH_BUILD: "${RETROARCH_BUILD:-unknown}"
       SYNC_INTERVAL: "${SYNC_INTERVAL:-60}"
       METADATA_ENABLED: "${METADATA_ENABLED:-true}"
       THEME_CATALOG_ONLINE: "${THEME_CATALOG_ONLINE:-true}"

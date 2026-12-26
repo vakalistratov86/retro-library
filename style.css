@@ -98,3 +98,35 @@
 #system-tabs [data-platform="Nintendo - Nintendo Entertainment System"]{width:100px}
 @media(max-width:1250px){#system-tabs{gap:3px}#system-tabs button[data-system]:not([data-system=""]){padding:4px}#system-tabs .platform-icon{width:88px;height:34px}}
 @media(max-width:720px){#system-tabs{width:100%}#system-tabs button{min-height:42px}#system-tabs .platform-icon{width:82px;height:30px}}
+/* Verification and playlist comparison */
+.check-panel,#playlist-issues{margin:18px 0;padding:18px 20px;background:#fff;border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}
+.check-panel h2,#playlist-issues h2,.check-panel h3{margin:0;font-size:17px}
+#bios-view>.check-panel{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px 22px}
+#bios-view>.check-panel p{margin:7px 0 0;line-height:1.55}
+.check-note{grid-column:1/-1;white-space:pre-line;font-size:13px;line-height:1.6;background:#ecf3ff;color:#2857a1;border-radius:6px;padding:12px}
+.check-note.has-issue{background:#fff5e3;color:#844c0b}
+.pill.blocked{background:#fff0d4;color:#894411}
+.proof{display:block;color:var(--muted);margin:5px 0;font-size:11px}
+.game-warning{font-size:12px;color:#8f4615;margin-top:8px;line-height:1.4}
+.game .pill{white-space:normal;overflow-wrap:anywhere}
+.game .sync-choice{font-size:12px;gap:5px;flex-wrap:wrap}
+#game-readiness p{display:grid;grid-template-columns:135px minmax(0,1fr);font-size:13px;line-height:1.45;gap:10px;margin:9px 0}
+#game-check{background:#f8fafd;margin:17px 0}
+#file-breakdown,#game-verification{margin-top:12px}
+#game-check summary,#playlist-diff summary{cursor:pointer;font-size:14px;font-weight:600}
+#verify-game{margin-top:14px;max-width:100%;height:auto;white-space:normal}
+#game-files{list-style:none;padding:0}
+#game-files li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:7px 0;font-size:12px;line-height:1.4;border-bottom:1px solid var(--line)}
+#playlist-issues>div,.playlist-actions{display:flex;align-items:center;gap:12px;justify-content:space-between;margin-top:14px;flex-wrap:wrap;font-size:14px}
+#playlist-dialog{width:min(650px,95vw);overflow-wrap:anywhere}
+#playlist-dialog h2{margin:10px 0;font-size:22px}
+#playlist-dialog p:not(.eyebrow),#playlist-diff{font-size:14px;line-height:1.55}
+#playlist-diff details{padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:#fafbfd;margin-top:9px}
+#playlist-diff ul{margin:5px 0 0;padding-left:17px}
+#playlist-message{color:#785117}
+@media(max-width:640px){
+ #bios-view>.check-panel{grid-template-columns:1fr}
+ #game-readiness p{display:flex;flex-direction:column;gap:1px}
+ .game .sync-choice{font-size:11px}
+ .playlist-actions button{width:100%}
+}

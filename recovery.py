@@ -29,7 +29,7 @@ class Recovery:
         for path, item in self.results.items():
             if item['state'] == 'present':
                 present.add(path)
-            elif item['state'] == 'conflict':
+            elif item['state'] in ('conflict', 'blocked', 'held'):
                 conflicts += 1
             elif item['state'] in ('missing', 'update'):
                 queue[path.partition('/')[0]] += 1

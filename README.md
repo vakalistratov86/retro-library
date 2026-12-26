@@ -7,7 +7,7 @@ A self-hosted library manager for **RetroArch on Apple TV**, designed for TrueNA
 
 **[Русская инструкция](docs/README.ru.md)** · [TrueNAS installation](docs/truenas.md) · [Backup and recovery](docs/backup-recovery.md) · [Security](SECURITY.md)
 
-**[Retro Library 1.9.0](https://github.com/vakalistratov86/retro-library/releases/tag/v1.9.0)** · [Standalone themes 2.3.0](https://github.com/vakalistratov86/retroarch-themes/releases/tag/v2.3.0) · [Offline catalog ZIP](https://github.com/vakalistratov86/retroarch-themes/releases/download/v2.3.0/theme-store.zip)
+**[Retro Library 1.9.1](CHANGELOG.md)** · [Standalone themes 2.3.0](https://github.com/vakalistratov86/retroarch-themes/releases/tag/v2.3.0) · [Offline catalog ZIP](https://github.com/vakalistratov86/retroarch-themes/releases/download/v2.3.0/theme-store.zip)
 
 **Six XMB themes.** Open **Конфигурации → Каталог тем** to preview a theme, filter by style and save favorites. [After Credits](https://github.com/vakalistratov86/retroarch-themes/tree/main/after-credits) installs a different background for each playlist. XMB changes the scene as you switch systems. After upgrading, refresh the catalog, select the theme and choose **Проверить файлы** to update an existing installation. Fully close and reopen RetroArch after verification.
 
@@ -21,6 +21,8 @@ Platform filters use color wordmarks. Game cards place the same marks on compact
 
 - Save multiple RetroArch configurations, compare settings, send a profile and return to the previous configuration. [Six Apple TV 4K presets](docs/profiles.md) cover the five supported systems individually and together.
 - Upload ROMs, BIOS and custom PNG covers from a browser. Supported systems: NES, SNES, Mega Drive / Genesis, PlayStation and DOS.
+- Compare a conflicting playlist with the selected NAS entries. Review added, removed and changed games before replacing it. The original playlist is kept in the state directory.
+- Verify one selected game or the full sync plan with a read-only SHA-256 pass. The game card lists dependencies, the playlist core and known compatibility issues.
 - Select individual games, or select/deselect the currently filtered list. Device playlists are generated separately; the NAS keeps the complete collection.
 - Recover missing files when RetroArch is reachable. Uploads are staged, downloaded for SHA-256 verification and then moved to their final destination.
 - Track selected games and device files separately. The recovery panel shows the current game, cover, file, stage, transfer rate and estimated time remaining, with the full queue breakdown always visible.
@@ -56,13 +58,17 @@ docker compose up -d --build
 docker compose logs --tail=100 retro-library
 ```
 
-Open `http://localhost:30808`, or the configured LAN address. Open RetroArch on Apple TV and upload files through **Добавить файлы**. Use the **На Apple TV** checkbox on each card to control synchronization. Reopen the playlist in RetroArch if it has cached an earlier version.
+Open `http://localhost:30808`, or the configured LAN address. Open RetroArch on Apple TV and upload files through **Добавить файлы**. Use the **Синхронизировать** checkbox on each card to control synchronization. Reopen the playlist in RetroArch if it has cached an earlier version.
 
 For PlayStation, select BIN and CUE together: the uploader sends tracks first and checks CUE references. CHD, ISO, PBP and M3U are also supported. RAR/7z must be extracted before uploading. DOS uses `.dosz` or `.zip`. Known `scph5500/5501/5502.bin` images are checked against their expected MD5 values.
 
 ## Reading the recovery panel
 
-**Игры на Apple TV** counts selected games whose ROM and required disc files are present. A multi-disc M3U entry counts as one game, including its CUE sheets and tracks. Missing artwork does not reduce this count.
+**Комплекты игр на ТВ** counts selected games whose ROM and required disc files are present. A multi-disc M3U entry counts as one game, including its CUE sheets and tracks. Missing artwork does not reduce this count. A complete file set does not guarantee an installed core or a current playlist. For existing ECWolf entries the service includes the relevant data files and shared `system/ecwolf.pk3`. Incomplete local sets hold back playlist publication. The browser uploader still accepts DOS archives only.
+
+For a fresh comparison open **BIOS и файлы → Глубокая проверка** or use **Проверить файлы игры по SHA-256** in a selected game's card. These checks read device files without publishing any changes. A single-game check includes its system playlist, linked artwork and dependencies. A full pass covers the sync plan, including system files. Big disc images can take time. Regular scans hash playlists and check small game files and BIOS up to 8 MiB with a one-hour cache. Large files and artwork can initially show a size-only match. Local file changes trigger rechecking. A previous digest and its time document the last verification.
+
+To resolve a conflicting managed playlist, open **BIOS и файлы → Сравнить версии**. Review the changes, then either leave the device untouched or confirm **Заменить на Apple TV**. The previous file is copied to `state/playlist-history/`. A changed playlist or incomplete game set requires a new comparison.
 
 **Файлы на Apple TV** covers the device sync plan. It includes game files, images, BIOS and playlists. Shared files count once. The queue includes the file in progress and pending playlist updates. Conflicts are reported separately and remain protected.
 
@@ -73,6 +79,7 @@ The browser polls `GET /api/progress` once per second while visible. **Пере�
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `APPLE_TV_HOST` | Required by Compose | Apple TV IP/hostname; HTTP ports 80 and 8080 |
+| `RETROARCH_BUILD` | `unknown` | Set `app-store-1.22.2` for that tvOS release to flag unsupported ECWolf entries. The service does not probe installed cores. |
 | `BIND_ADDRESS` | `127.0.0.1` | Host address for the web UI |
 | `WEB_PORT` | `30808` | Published UI port |
 | `PUID`, `PGID` | `1000` | Container user/group; match data-directory permissions |
@@ -111,6 +118,7 @@ python -m pip install -r requirements.txt
 python -m unittest -v
 node --check app.js
 node --check library.js
+node --check verification.js
 node --check profiles.js
 node --check gallery.js
 ```
