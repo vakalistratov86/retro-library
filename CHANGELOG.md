@@ -1,6 +1,8 @@
 # Changelog
 
-## 1.9.1
+## 1.9.1-rc.1
+
+- Publish an exact-version Linux AMD64 container and offline archives for each GitHub release after automated checks. The prerelease leaves the stable channel unchanged.
 
 - Preserve later games during web restore. Preview playlist merges, recover manual metadata and theme favorites, and roll back interrupted local replacements.
 - Check nested disc sets and ECWolf data dependencies. Separate synchronization, file presence, playlist status and core compatibility.

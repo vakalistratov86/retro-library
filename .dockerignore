@@ -1,5 +1,6 @@
 *
 !requirements.txt
+!VERSION.txt
 !service.py
 !game_files.py
 !integrity.py

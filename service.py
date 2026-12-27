@@ -34,6 +34,7 @@ recovery = None
 ROOT = Path(os.getenv('LIBRARY_ROOT', '/library'))
 STATE = Path(os.getenv('STATE_ROOT', '/state'))
 APP = Path(__file__).parent
+VERSION = (APP / 'VERSION.txt').read_text('ascii').strip()
 TARGET = os.getenv('APPLE_TV_HOST', '127.0.0.1')
 INTERVAL = int(os.getenv('SYNC_INTERVAL', '60'))
 PORT = int(os.getenv('PORT', '8080'))
@@ -982,7 +983,7 @@ class Handler(BaseHTTPRequestHandler):
             elif parsed.path == '/api/progress':
                 self.json(progress_snapshot())
             elif parsed.path == '/health':
-                self.json({'ok': True, 'version': '1.9.1'})
+                self.json({'ok': True, 'version': VERSION})
             elif parsed.path == '/api/themes':
                 self.json(theme_catalog.public(sys.modules[__name__]))
             elif parsed.path.startswith('/theme-preview/'):

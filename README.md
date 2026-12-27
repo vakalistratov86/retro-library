@@ -7,7 +7,15 @@ A self-hosted library manager for **RetroArch on Apple TV**, designed for TrueNA
 
 **[Русская инструкция](docs/README.ru.md)** · [TrueNAS installation](docs/truenas.md) · [Backup and recovery](docs/backup-recovery.md) · [Security](SECURITY.md)
 
-**[Retro Library 1.9.1](CHANGELOG.md)** · [Standalone themes 2.3.0](https://github.com/vakalistratov86/retroarch-themes/releases/tag/v2.3.0) · [Offline catalog ZIP](https://github.com/vakalistratov86/retroarch-themes/releases/download/v2.3.0/theme-store.zip)
+**[Stable 1.9.0](https://github.com/vakalistratov86/retro-library/releases/tag/v1.9.0)** · **[Release candidate 1.9.1-rc.1](https://github.com/vakalistratov86/retro-library/releases/tag/v1.9.1-rc.1)** · [Changes](CHANGELOG.md)
+
+The [TrueNAS guide](docs/truenas.md) includes an isolated test, installation YAML and rollback instructions. The candidate is for Linux AMD64. Use disposable storage for evaluation. Each release has its own image tag. See [publishing and verification](docs/releases.md).
+
+```sh
+docker pull ghcr.io/vakalistratov86/retro-library:1.9.1-rc.1
+```
+
+[Standalone themes 2.3.0](https://github.com/vakalistratov86/retroarch-themes/releases/tag/v2.3.0) · [Offline catalog ZIP](https://github.com/vakalistratov86/retroarch-themes/releases/download/v2.3.0/theme-store.zip)
 
 **Six XMB themes.** Open **Конфигурации → Каталог тем** to preview a theme, filter by style and save favorites. [After Credits](https://github.com/vakalistratov86/retroarch-themes/tree/main/after-credits) installs a different background for each playlist. XMB changes the scene as you switch systems. After upgrading, refresh the catalog, select the theme and choose **Проверить файлы** to update an existing installation. Fully close and reopen RetroArch after verification.
 

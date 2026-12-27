@@ -4,11 +4,13 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+  release:
+    types: [published]
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
 jobs:
   tests:
     runs-on: ubuntu-latest
@@ -27,9 +29,77 @@ jobs:
       - run: python -m unittest -v
       - run: node --check app.js && node --check library.js && node --check profiles.js && node --check gallery.js && node --check verification.js
       - run: python scripts/check_public_tree.py
+      - run: python scripts/check_release.py
+      - name: Validate version tag
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: python scripts/check_release.py
   container:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: docker build -t retro-library:ci .
-      - run: docker run --rm --network none retro-library:ci python -c "import service, metadata; print('Container imports OK')"
+      - run: docker compose --env-file .env.example config --quiet
+      - run: docker build --platform linux/amd64 -t retro-library:ci .
+      - run: bash scripts/check_image.sh retro-library:ci
+  publish:
+    if: github.event_name == 'release' && github.event.action == 'published'
+    needs: [tests, container]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check release, build and test image before publication
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          IS_PRERELEASE: ${{ toJSON(github.event.release.prerelease) }}
+        run: |
+          set -euo pipefail
+          version=$(python scripts/check_release.py)
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$version"
+          docker build --platform linux/amd64 --provenance=false \
+            --label "org.opencontainers.image.version=$version" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            -t retro-library:checked .
+          bash scripts/check_image.sh retro-library:checked
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Publish exact version to GHCR and verify the downloaded image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          if docker pull "$IMAGE" > "$RUNNER_TEMP/initial-pull.log" 2>&1; then
+            echo "Reusing existing version only if the release commit matches."
+          else
+            docker tag retro-library:checked "$IMAGE"
+            docker push "$IMAGE"
+          fi
+          docker pull "$IMAGE"
+          revision=$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE")
+          test "$revision" = "$GITHUB_SHA"
+          digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE" | \
+            awk -v prefix="${IMAGE%:*}@sha256:" 'index($0,prefix)==1 { print; exit }')
+          [[ "$digest" == "${IMAGE%:*}@sha256:"* ]]
+          bash scripts/check_image.sh "$digest"
+          echo "$digest" > retro-library-image.txt
+          printf 'Verified `%s` at `%s`\n' "$IMAGE" "$digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Attach source, offline Docker image and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prefix="retro-library-$VERSION"
+          git archive --format=zip --prefix="$prefix/" --output="$prefix.zip" HEAD
+          docker image save "$IMAGE" | gzip -n > "$prefix-linux-amd64.tar.gz"
+          sha256sum "$prefix.zip" "$prefix-linux-amd64.tar.gz" retro-library-image.txt > SHA256SUMS.txt
+          gh release upload "v$VERSION" "$prefix.zip" "$prefix-linux-amd64.tar.gz" \
+            retro-library-image.txt SHA256SUMS.txt --clobber
