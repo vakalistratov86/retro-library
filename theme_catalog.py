@@ -114,7 +114,8 @@ def local_store(s):
     try:
         mode = marker.lstat().st_mode
     except FileNotFoundError:
-        return None if os.getenv('THEME_CATALOG_ONLINE', 'true').lower() == 'true' else store
+        online = os.getenv('THEME_CATALOG_ONLINE', 'true').lower() == 'true'
+        return None if online and s.read_json(s.STATE / 'preferences.json', {}).get('themes_online', True) else store
     if not stat.S_ISREG(mode):
         raise ValueError('Ожидается обычный файл theme-store/catalog.json')
     return store

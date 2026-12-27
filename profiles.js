@@ -16,7 +16,7 @@ const icons={
 };
 const svg=n=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[n]+'"/></svg>';
 document.querySelectorAll('[data-icon]').forEach(i=>i.innerHTML=svg(i.dataset.icon));
-let data={profiles:[]}, selected, mode='diff', busy=false, fresh=false, problem='';
+let data={profiles:[]}, selected, mode='diff', busy=false, fresh=false, problem='', lastOnline;
 
 function showTheme(){
  themeGallery.status(data,fresh,busy);
@@ -83,13 +83,20 @@ function render(){
  $('list').innerHTML=profiles.map(p=>{
   const icon=p.kind==='preset'?'game':p.kind==='rollback'?'history':'sliders';
   const sub=p.kind==='preset'?(p.system==='all'?'5 систем · 60 Гц':({NES:'Nestopia',SNES:'Snes9x','Mega Drive':'Genesis Plus GX',PlayStation:'PCSX-ReARMed',DOS:'DOSBox Pure'})[p.system]):date(p.created);
-  return '<button class="choice" data-id="'+p.id+'" aria-pressed="'+(p===selected)+'"><i class="tile">'+svg(icon)+'</i><div><strong>'+esc(p.name)+'</strong><small>'+esc(sub)+'</small></div>'+(current()===p?'<span class="pill">'+(fresh?'На Apple TV':'Совпадал')+'</span>':'<i class="chev">'+svg('chev')+'</i>')+'</button>';
+  return '<button class="choice" data-id="'+esc(p.id)+'" aria-pressed="'+(p===selected)+'"><i class="tile">'+svg(icon)+'</i><div><strong>'+esc(p.name)+'</strong><small>'+esc(sub)+'</small></div>'+(current()===p?'<span class="pill">'+(fresh?'На Apple TV':'Совпадал')+'</span>':'<i class="chev">'+svg('chev')+'</i>')+'</button>';
  }).join('')||'<p class="muted">Сохраните первый профиль с Apple TV.</p>';
  document.querySelectorAll('#list .choice').forEach(b=>b.onclick=()=>{selected=profiles.find(p=>p.id===b.dataset.id);mode='diff';render()});
  for(const id of ['refresh','save','remove','edit'])$(id).disabled=busy;
  $('profile-detail').hidden=!selected;
  if(!selected)return;
  const diff=selected.changes;
+ const cover=document.querySelector('#profile-detail .intro');
+ const system=selected.system&&selected.system!=='all'?selected.system:'menu';
+ const pack=state?.theme_id;
+ if(cover.dataset.system!==system+'|'+pack){
+  cover.dataset.system=system+'|'+pack;
+  cover.style.backgroundImage=pack?'linear-gradient(90deg, #191c22fa 25%, #191c22ac 75%, #191c22b3),url("/api/art/banner?system='+encodeURIComponent(system)+'&theme='+encodeURIComponent(pack)+'")':'';
+ }
  $('title').textContent=selected.name;
  $('description').textContent=selected.desc||'Сохранено с Apple TV · '+date(selected.created);
  $('remove').hidden=current()===selected||data.themeBase===selected.id;
@@ -131,6 +138,7 @@ async function request(op,body={}){
 }
 async function open(){
  if(busy)return;
+ lastOnline=state?.online;
  themeGallery.load();
  fresh=false;
  if(await request('list')&&state.online)await request('refresh');
@@ -188,5 +196,17 @@ $('refresh').onclick=()=>request('refresh');
 $('cancel').onclick=document.querySelector('#modal .close').onclick=()=>{if(!busy)$('modal').close()};
 $('modal').oncancel=e=>{if(busy)e.preventDefault()};
 $('diff').onclick=()=>{mode='diff';render()};$('contents').onclick=()=>{mode='contents';render()};
-return {open,checkQueue:queued=>{if(!busy&&data.themeQueued!==undefined&&queued!==data.themeQueued)open()}};
+function checkQueue(queued){
+ if(busy)return;
+ if((data.themeQueued!==undefined&&queued!==data.themeQueued)||(state.online&&!lastOnline)){
+  open();
+  return;
+ }
+ if(lastOnline&&!state.online){
+  fresh=false;
+  render();
+ }
+ lastOnline=state.online;
+}
+return {open,checkQueue};
 })();

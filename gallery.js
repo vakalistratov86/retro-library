@@ -1,7 +1,7 @@
 'use strict';
 const themeGallery=(()=>{
  const dialog=$('gallery'), zoom=$('zoom'), grid=$('g-grid'), limit=6;
- let rows=[], favorites=new Set(), choice, page=0, onlyStars=false;
+ let rows=[], favorites=new Set(), choice, page=0, onlyStars=false, embedded=false;
  let device={}, fresh=false, busy=false, loading=false, choose, issue='', checked='';
  const lookup=id=>rows.find(t=>t.id===id);
  const preview=t=>t.preview?'/theme-preview/'+t.id+'?v='+t.preview:'';
@@ -28,8 +28,9 @@ const themeGallery=(()=>{
   $('theme-restore').title=online()?'':'Откройте RetroArch и обновите данные Apple TV';
   $('theme-cancel').hidden=!device.themeQueued;
   $('theme-cancel').disabled=busy;
-  $('catalog-total').textContent=rows.length||'…';
+  $('catalog-total').textContent=loading?'…':rows.length;
   picture($('tcurrent'),current);
+  window.managedUI?.applyThemePreview();
   if(dialog.open)render();
  }
 
@@ -41,7 +42,7 @@ const themeGallery=(()=>{
      !online()?'При подключении':same?'Проверить файлы':'Выбрать тему';
   }
   $('large').disabled=!item||!preview(item);
-  const note=issue||(device.themeQueued?'В очереди «'+device.queuedTheme+'». Для смены темы отмените установку на вкладке «Конфигурации».':'');
+  const note=issue||(device.themeQueued?'В очереди «'+device.queuedTheme+'». Для смены темы отмените установку.':'');
   $('g-note').hidden=!note;$('g-note').textContent=note;
  }
 
@@ -101,7 +102,12 @@ const themeGallery=(()=>{
    fav.onclick=()=>star(item.id,fav);
    grid.appendChild(el);
   }
-  if(!shown.length){
+  if(!rows.length){
+   const empty=document.createElement('div');
+   empty.className='noitems';
+   empty.textContent=loading?'Получаем каталог…':'В каталоге пока нет тем. Попробуйте обновить его позже.';
+   grid.append(empty);
+  }else if(!shown.length){
    grid.innerHTML='<div class="noitems">Нет тем по выбранным условиям<button id="reset" class="secondary">Сбросить фильтры</button></div>';
    $('reset').onclick=()=>{$('query').value=$('style').value='';onlyStars=false;filter()};
   }
@@ -159,12 +165,15 @@ const themeGallery=(()=>{
   if(!item||!preview(item))return;
   picture($('zoomphoto'),item);
   $('zoomtitle').textContent=item.name;
+  $('mg-theme-info').textContent=[item.style,item.font,item.version,item.wallpapers?'Фоны для плейлистов':'',item.cards?'Карточки игр':''].filter(Boolean).join(' · ');
   zoom.showModal();
  }
  function ask(){
   if($('apply').disabled)return;
   const item=lookup(choice);
-  zoom.close();dialog.close();choose(item);
+  zoom.close();
+  if(!embedded)dialog.close();
+  choose(item);
  }
  $('theme-restore').onclick=()=>choose({id:'original',name:'Исходная'});
  $('query').oninput=filter;$('style').onchange=filter;
@@ -173,11 +182,23 @@ const themeGallery=(()=>{
  $('apply').onclick=$('zoomapply').onclick=ask;
  $('reload-themes').onclick=()=>load(true);
  for(const d of [dialog,zoom])d.querySelector('.gx').onclick=()=>d.close();
- $('browse').onclick=()=>{
+ $('zoomphoto').insertAdjacentHTML('afterend','<p id="mg-theme-info"></p>');
+ function init(){
   $('query').value=$('style').value='';onlyStars=false;choice=device.theme;
   page=Math.max(0,Math.floor(rows.findIndex(t=>t.id===choice)/limit));
   $('faves').setAttribute('aria-pressed','false');$('faves').textContent='☆ Избранное';
-  render();dialog.showModal();load();
+  render();
+ }
+ $('browse').onclick=()=>{
+  init();dialog.showModal();load();
  };
- return {load,status,onChoose:cb=>{choose=cb}};
+ function embed(open){
+  if(embedded===open)return;
+  if(zoom.open)zoom.close();
+  if(dialog.open)dialog.close();
+  embedded=open;
+  dialog.classList.toggle('mg-inline',open);
+  if(open){init();dialog.show()}
+ }
+ return {load,status,embed,onChoose:cb=>{choose=cb}};
 })();

@@ -429,6 +429,8 @@ class MetadataManager:
             self.s.atomic_json(self.s.STATE / 'metadata.json', records)
 
     def enqueue(self, path, chosen=None):
+        if not self.s.read_json(self.s.STATE / 'preferences.json', {}).get('metadata', True):
+            return False
         with self.guard:
             if path in self.pending:
                 return False
@@ -445,7 +447,7 @@ class MetadataManager:
 
     def enqueue_due(self):
         for game in self.s.catalog():
-            if needs_enrichment(game['metadata']):
+            if not game['metadata'].get('manual') and needs_enrichment(game['metadata']):
                 self.enqueue(game['path'])
 
     def apply_canonical(self, game, record, images):
@@ -453,7 +455,7 @@ class MetadataManager:
         original = record.get('original_label', game['label'])
         label = record['title']
         language = re.search(r'\((RUS|RUSSIAN)\)|\[.*?Rus.*?\]', original, re.I)
-        if language and not re.search(r'Russia|\bRu\b|RUS', label, re.I):
+        if language and not record.get('manual') and not re.search(r'Russia|\bRu\b|RUS', label, re.I):
             label += ' [RUS]'
         # Distinct local variants with one database title must remain distinguishable.
         other = [g for g in self.s.catalog() if g['path'] != game['path'] and g['label'] == label]
@@ -483,7 +485,7 @@ class MetadataManager:
         game = next((g for g in self.s.catalog() if g['path'] == path), None)
         if not game:
             return
-        record = {**game['metadata'], 'state': 'processing', 'updated': self.s.now(), 'error': ''}
+        record = {**game['metadata'], 'manual': False, 'state': 'processing', 'updated': self.s.now(), 'error': ''}
         self.save(path, record)
         db = self.s.SYSTEMS[game['system']][0]
         index = self.provider.index(db)
@@ -579,7 +581,8 @@ class MetadataManager:
                 continue
             self.running = path
             try:
-                self.process(path, chosen)
+                if self.s.read_json(self.s.STATE / 'preferences.json', {}).get('metadata', True):
+                    self.process(path, chosen)
             except Exception as exc:
                 previous = self.s.read_json(self.s.STATE / 'metadata.json', {}).get(path, {})
                 schedule_metadata(previous, failed=True)

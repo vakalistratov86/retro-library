@@ -8,6 +8,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY VERSION.txt game_files.py integrity.py playlist_conflicts.py backup_merge.py verification.js ./
 COPY service.py recovery.py profiles.py themes.py card_engine.py theme_catalog.py theme_defaults.json gallery.css gallery.js metadata.py metadata_corrections.json restore_backup.py app.js library.js profiles.js index.html style.css platforms.css profiles.css ./
+COPY save_archive.py save_sync.py library_v2.py icons.js LICENSE-lucide.txt game2.js game2.css library2.css manage2.js manage2.css Hybrid.svg ./
+COPY fonts/ ./fonts/
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER 1000:1000
 EXPOSE 8080

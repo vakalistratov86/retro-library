@@ -64,6 +64,10 @@ def _merge(s, kind, current, saved, plan):
         added = [item for path, item in _entries(s, current) if path not in paths]
         plan['games_preserved'] += len(added)
         return dict(saved, items=saved['items'] + added)
+    if kind == 'starred':
+        if not isinstance(saved, list):
+            raise ValueError('Некорректный список избранного')
+        return sorted(set(current).union(_relative(s, item, game=True) for item in saved))
     if kind == 'favorites':
         if not isinstance(saved, list) or any(
                 not isinstance(key, str) or len(key) > 48 or not s.theme_catalog.SLUG.fullmatch(key)
@@ -92,7 +96,7 @@ def prepare(s, path, manifest, plan, merged):
     use other formats. The backup wins for matching paths, later additions stay.
     """
     playlists = {f'playlists/{db}.lpl' for db, *_ in s.SYSTEMS.values()}
-    defaults = {'cards': {}, 'selection': {}, 'favorites': [], 'library': {'items': []}}
+    defaults = {'starred': [], 'save-index': {}, 'cards': {}, 'selection': {}, 'favorites': [], 'library': {'items': []}}
     with tarfile.open(path, 'r:') as archive:
         for member in archive:
             kind, rel = s.restore_member(member.name)
@@ -107,7 +111,11 @@ def prepare(s, path, manifest, plan, merged):
                 raise ValueError('Архив изменился во время проверки')
             current = s.read_json(dest, defaults[kind])
             saved = json.loads(raw)
-            result = _merge(s, kind, current, saved, plan)
+            if kind == 'save-index':
+                import save_archive
+                result = save_archive.merge(s, saved, json.loads(json.dumps(current)), manifest['files'], plan)
+            else:
+                result = _merge(s, kind, current, saved, plan)
             data = raw if result == saved else json.dumps(
                 result, ensure_ascii=False, indent=2, allow_nan=False).encode()
             if dest.exists():

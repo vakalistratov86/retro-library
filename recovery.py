@@ -32,7 +32,10 @@ class Recovery:
             elif item['state'] in ('conflict', 'blocked', 'held'):
                 conflicts += 1
             elif item['state'] in ('missing', 'update'):
-                queue[path.partition('/')[0]] += 1
+                group = path.partition('/')[0]
+                if group in ('saves', 'states'):
+                    group = 'saves'
+                queue[group] = queue.get(group, 0) + 1
                 remaining += item['size']
         self.remaining = remaining
         self.counts = {

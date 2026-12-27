@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.0 — Unreleased
+
+Local development build. The published 1.9.x versions remain available separately.
+
+- Redesign the web UI with a home page, grid and list views, favorites, bulk selection, six game tabs and a management section for sync, files, profiles, themes, archives, logs and settings.
+- Edit game metadata and add custom PNG backgrounds under `Named_Banners`. These stay on the NAS. Bundle Lucide and Feather icons and local Golos Text and Manrope fonts.
+- Sync supported saves and RetroArch states for selected games in both directions. Import device progress, restore missing slots, compare conflicts and recover earlier versions. See the [save guide](docs/saves.ru.md).
+- Store versions by SHA-256 without automatic expiry. Import matching slots from an earlier capture and include the save index, objects and game favorites in portable backups.
+- Configure automatic passes, interval, initial upload selection, independent save directions and provider preferences. Manual synchronization stays available when automatic checks are off.
+- Add isolated tests for device resets, interruptions, conflicts, archive recovery and settings, plus new interface assets in the container smoke test.
+
 ## 1.9.1-rc.1
 
 - Publish an exact-version Linux AMD64 container and offline archives for each GitHub release after automated checks. The prerelease leaves the stable channel unchanged.

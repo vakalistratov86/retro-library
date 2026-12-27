@@ -16,6 +16,8 @@ for rel in filter(None, files):
     if path.stat().st_size > 1024 * 1024:
         problems.append(rel + ': unexpectedly large source file')
         continue
+    if path.parent == root / 'fonts' and path.suffix == '.woff2' and path.read_bytes()[:4] == b'wOF2':
+        continue
     text = path.read_text('utf-8')
     if re.search(r'(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----)', text):
         problems.append(rel + ': potential credential')

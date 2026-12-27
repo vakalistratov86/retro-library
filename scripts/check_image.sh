@@ -41,7 +41,9 @@ assert health == {'ok': True, 'version': sys.argv[1]}, health
 state = json.loads(get('api/state'))
 assert state['games'] == [] and state['target'] == '127.0.0.1'
 for asset in ('', 'app.js', 'library.js', 'verification.js', 'profiles.js',
-              'style.css', 'platforms.css', 'profiles.css', 'gallery.js', 'gallery.css'):
+              'style.css', 'platforms.css', 'profiles.css', 'gallery.js', 'gallery.css',
+              'game2.js', 'game2.css', 'library2.css', 'manage2.js', 'manage2.css',
+              'icons.js', 'Hybrid.svg', 'fonts/manrope-latin.woff2'):
     assert get(asset), asset
 print('Isolated container passed:', health)
 PY

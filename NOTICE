@@ -4,6 +4,17 @@ TrueNAS, Libretro or Wikimedia.
 The MIT license covers this repository's original code and documentation.
 It does not grant rights to ROMs, BIOS images, game artwork or provider data.
 
+The Retro Library 2.0 web interface includes the following local assets.
+
+Lucide icons, copyright (c) 2026 Lucide Icons and Contributors, ISC License.
+Feather-derived icons, copyright (c) 2013-present Cole Bemis, MIT License.
+See LICENSE-lucide.txt for both notices and the list of derived icons.
+
+Golos Text, copyright 2019 The Golos Text Project Authors.
+Manrope, copyright 2018 The Manrope Project Authors.
+Both fonts are distributed under the SIL Open Font License, Version 1.1.
+See fonts/golos-text-OFL.txt and fonts/manrope-OFL.txt.
+
 Runtime metadata and artwork sources:
 - https://github.com/libretro/libretro-database
 - https://github.com/libretro-thumbnails/libretro-thumbnails
