@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Show the Apple TV sync summary on Home with counts for games, playlists, files and saves. Keep the last completed check for the configured device across service restarts and label it when RetroArch is offline.
+- Align Home sections, group game status and actions on each card, load complete artwork before showing it and load more games on scroll in grid and list views.
+- Switch interface language in the header. Keep the game description language independent.
+- Keep cartridge size and position stable across the six game tabs. Put the full description and sources in Overview, editing in Game settings and cover changes in Artwork. Correct the NES entry for RoboCop 3.
+- Explain recovery after tvOS clears RetroArch’s cache in the English and Russian guides. Refresh screenshots with a simulated Apple TV.
+
 ## 2.0.0-rc.1
 
 First 2.0 release candidate for isolated testing. Version 1.9.0 remains the stable release. Back up both data directories before testing an upgrade.

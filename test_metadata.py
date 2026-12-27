@@ -14,6 +14,24 @@ import metadata as m
 
 
 class MetadataTests(unittest.TestCase):
+    def test_reviewed_description_is_bilingual_platform_specific_and_non_destructive(self):
+        old = {'state': 'ready', 'title': 'RoboCop 3 (USA)', 'developer': 'Ocean Software',
+               'description': {'language': 'en', 'text': 'Computer release'},
+               'translations': {'ru': {'description': {'text': 'Другая платформа'}}}}
+        game = {'system': 'NES', 'label': 'RoboCop 3 (USA) [RUS]', 'metadata': old}
+        before = json.dumps(old)
+        record = m.with_translations(m.card_record(game))
+        self.assertEqual(record['developer'], 'Probe Software')
+        self.assertEqual(record['region'], 'USA')
+        for language in ('ru', 'en'):
+            text = record['translations'][language]['description']
+            self.assertEqual(text['language'], language)
+            self.assertGreater(len(text['text']), len(text['summary']))
+            self.assertTrue(text['url'].endswith('.pdf'))
+        self.assertEqual(json.dumps(game['metadata']), before)
+        self.assertEqual(m.card_record(dict(game, system='DOS')), old)
+        self.assertEqual(m.card_record(dict(game, metadata=dict(old, manual=True)))['developer'], old['developer'])
+
     @staticmethod
     def claim(value, platform=None, rank='normal'):
         result = {'rank': rank, 'mainsnak': {'snaktype': 'value', 'datavalue': {'value': value}}}

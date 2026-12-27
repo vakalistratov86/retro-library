@@ -1,29 +1,53 @@
-# Retro Library 2.0.0-rc.1
+# Retro Library
 
 [![CI](https://github.com/vakalistratov86/retro-library/actions/workflows/ci.yml/badge.svg)](https://github.com/vakalistratov86/retro-library/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A self-hosted library manager for **RetroArch on Apple TV**, designed for TrueNAS SCALE and Docker. Keep your collection on a NAS, choose what belongs in the Apple TV playlist, restore missing files, and make portable backups from an English or Russian web interface.
+**English** · [Русский](docs/README.ru.md) · [TrueNAS](docs/truenas.md) · [Quick start](#quick-start) · [Save sync](docs/saves.md) · [Backups](docs/backup-recovery.md)
 
-**[Release candidate 2.0.0-rc.1](https://github.com/vakalistratov86/retro-library/releases/tag/v2.0.0-rc.1)** for Linux AMD64. Use disposable storage or copies of both data directories. The [quick start](#quick-start) leaves the production library and Apple TV disconnected. See [TrueNAS](docs/truenas.md) for a sample deployment and rollback.
+**Keep your RetroArch collection on your NAS and automatically restore missing games on Apple TV.** Retro Library runs on TrueNAS SCALE or Docker. Choose which games to sync from a web browser.
 
-**English** · [Русский](docs/README.ru.md) · [Language settings](#language-settings) · [Quick start](#quick-start)
+## Why Retro Library exists
 
-[TrueNAS](docs/truenas.md) · [Profiles and themes](docs/profiles.md) · [Save sync](docs/saves.md) · [Backup and recovery](docs/backup-recovery.md) · [Release verification](docs/releases.md) · [Security](SECURITY.md)
+Games you uploaded to RetroArch can disappear between sessions. [Apple explains how tvOS manages local storage](https://developer.apple.com/videos/play/wwdc2023/10256/?time=981). When space runs low, tvOS can clear an app’s cache between launches. [Libretro warns that RetroArch stores uploaded files in this cache](https://docs.libretro.com/guides/install-ios/#tvos) and that you can lose **in-game saves and save states** without warning.
 
-Earlier versions include [stable 1.9.0](https://github.com/vakalistratov86/retro-library/releases/tag/v1.9.0) and [candidate 1.9.1-rc.1](https://github.com/vakalistratov86/retro-library/releases/tag/v1.9.1-rc.1). See the [changelog](CHANGELOG.md).
+Retro Library was built to **restore your games automatically when you reopen RetroArch**. With automatic checks enabled, the service waits for RetroArch’s file server, compares the selected games with the files on Apple TV and restores missing game files, artwork and playlists from the NAS. It checks transfers with SHA-256. Conflicting playlists and saves need your review.
 
-![Retro Library home with a sample collection](docs/screenshots/home-en.jpg)
+**Before you close RetroArch**, exit the game to the main menu and give the NAS time to sync. Check **Saves** on the game page. Only compatible progress that reached the NAS can be restored after a cache purge.
+
+![Home shows the last Apple TV check for games, playlists, files and saves](docs/screenshots/home-en.jpg)
+
+*Screenshots show the current source with a sample collection and a simulated Apple TV. Five of six games are selected. The published 2.0.0-rc.1 image predates the new Home summary and game page.*
+
+## What happens after a cache purge
+
+1. **Open RetroArch on Apple TV.** Leave it in the foreground with the file server enabled. The NAS checks every 60 seconds by default. To start immediately, choose **Manage → Sync → Sync now**.
+2. **Follow the recovery on Home.** While the device is offline, the summary shows the last completed check when available. Open **Manage → Sync** to see the current transfer and queue.
+3. **Check the game before playing.** Open **Files** for the game files and playlist, then **Saves** for each slot. If two versions conflict, compare them before choosing which one to keep. [How save sync works](docs/saves.md)
+
+| [Sync and recovery](docs/screenshots/sync-en.jpg) | [Save slots on both devices](docs/screenshots/saves-en.jpg) |
+| --- | --- |
+| [![Transfer queue and verified game sets](docs/screenshots/sync-en.jpg)](docs/screenshots/sync-en.jpg) | [![In-game save and RetroArch state compared with the NAS](docs/screenshots/saves-en.jpg)](docs/screenshots/saves-en.jpg) |
+
+## Try Retro Library
+
+**[Release candidate 2.0.0-rc.1](https://github.com/vakalistratov86/retro-library/releases/tag/v2.0.0-rc.1)** for Linux AMD64. Use disposable storage or copies of both data directories. The [quick start](#quick-start) leaves the production library and Apple TV disconnected. See [TrueNAS Custom App setup and rollback](docs/truenas.md) for a sample deployment.
+
+[Stable 1.9.0](https://github.com/vakalistratov86/retro-library/releases/tag/v1.9.0) · [Candidate 1.9.1-rc.1](https://github.com/vakalistratov86/retro-library/releases/tag/v1.9.1-rc.1) · [Changelog](CHANGELOG.md) · [Release verification](docs/releases.md) · [Security](SECURITY.md)
 
 ## What's new in 2.0
 
-- Start on **Home** or browse **Library** as a grid or a list. Search, filter, mark favorites and select games in bulk. Open a game to edit its details, view artwork, inspect files or review its history.
-- Open **Manage** for transfer progress, BIOS and file checks, profiles, themes, archives, the operation log and preferences.
-- On a game page, **Saves** lists in-game saves and RetroArch states by slot. See [how progress moves between devices](#save-synchronization).
+- Browse **Library** as a continuous grid or list. Search, filter, mark favorites and select games in bulk. The status on each card tells you which games are on Apple TV.
+- Open a game to change its Apple TV selection or mark it as a favorite. **Overview** has the full description, sources, screenshots and game details. The cartridge stays in place as you switch tabs.
+- Use **Game settings → Edit game details** to change metadata and **Artwork** to change the cover. Open **Manage** for BIOS checks, [profiles and themes](docs/profiles.md), archives, the activity log and preferences.
+
+| [Library](docs/screenshots/library-en.jpg) | [Game overview](docs/screenshots/game-en.jpg) |
+| --- | --- |
+| [![Grid with five games on Apple TV and one on the NAS only](docs/screenshots/library-en.jpg)](docs/screenshots/library-en.jpg) | [![Night Patrol overview with screenshots and Apple TV status](docs/screenshots/game-en.jpg)](docs/screenshots/game-en.jpg) |
 
 ## Language settings
 
-Open **Manage → Settings → Language**. Each browser stores its own choices. Changes take effect immediately.
+Use the globe in the header to switch the interface language. Open **Manage → Settings → Language** to set both preferences. Each browser stores its own choices. Changes take effect immediately.
 
 - **Interface language** controls menus, notices, dates and numbers. Choose **English**, **Russian** or **Automatic**. Automatic mode uses the first supported language in your browser’s list and falls back to English.
 - **Game description language** controls the game details you see. **Automatic** follows the interface. For example, choose **English** for the interface and **Russian** for descriptions. If a translation is unavailable, the original details remain visible.
@@ -144,7 +168,7 @@ When an article is unavailable, an exact Wikidata title/alias search can resolve
 
 Incomplete cards are marked as such, list missing fields and show the next automatic attempt. Missing facts are retried after seven days (matching cache expiry); transient failures use exponential backoff from one hour to one day. The worker checks due retries every minute, persists schedules across restarts and preserves manual matches. Provider data can still be incomplete: the service reports gaps rather than inventing values.
 
-For a game marked **Confirm the game**, open **Edit** and select a candidate with **Use this match** or choose **Retry metadata search**. Translations, hacks, homebrew and unusually named files may need manual matching. Provider outages/rate limits do not block ROM upload or normal recovery. Existing information and covers are retained.
+For a game marked **Confirm the game**, open **Game settings → Edit game details** and select a candidate with **Use this match** or choose **Retry metadata search**. Translations, hacks, homebrew and unusually named files may need manual matching. Provider outages and rate limits do not block ROM upload or normal recovery. Existing information and covers are retained.
 
 Artwork follows RetroArch's `thumbnails/<playlist>/Named_Boxarts|Named_Snaps|Named_Titles/<label>.png` layout. The service decodes source images with Pillow and writes PNG. Canonical playlist labels and artwork filenames are updated together. ROM filenames and save paths stay unchanged; existing custom artwork is preserved.
 

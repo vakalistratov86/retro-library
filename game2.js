@@ -33,7 +33,8 @@ window.rlGame = (() => {
   const headline = (label, actions='', text='') =>
     `<div class="gd-heading"><div><h2>${E(label)}</h2>${text ? '<p>'+E(text)+'</p>' : ''}</div><div class="gd-actions">${actions}</div></div>`;
   const settings = () => state.settings || {};
-  let tab = 'overview', back = 'library', scroll = 0, signature = '';
+  let tab = 'overview', back = 'library', scroll = 0;
+  let heroHTML = '', paneHTML = '', actionHTML = '';
   let cache, loading, loadId = 0;
   let context = {}, busy = false;
 
@@ -47,41 +48,37 @@ window.rlGame = (() => {
     loadId++;
     detailPath = path;
     tab = Object.hasOwn(tabs,next) ? next : 'overview';
-    signature = '';
+    view.style.removeProperty('--gd-reserve');
+    closePlacement();
     showView('game');
     window.scrollTo(0,0);
   }
 
   function go(next) {
+    closePlacement();
     tab = next;
     render();
     view.querySelector('[aria-selected=true]')?.focus({preventScroll:true});
   }
 
   function hero(g) {
-    const m = meta(g), favorite = window.rlFavorite(g.path);
-    const description = m.description?.text || '';
-    const status = metadataState(m.state) || t('Описание пока не добавлено');
-    const wiki = publicSource(m.description?.url);
-    const credit = wiki && description ? `<a href="${E(wiki)}" target="_blank" rel="noopener noreferrer">${tr('Wikipedia · CC BY-SA 4.0 · фрагмент')}</a>` : '';
+    const m = meta(g), summary = window.rlSummary(g);
     const facts = [m.year,m.genre,m.players ? t('Игроки · {count}',{count:m.players}) : null].filter(Boolean).map(E);
     const previous = {library:t('Библиотека'),home:t('Главная'),favorites:t('Избранное'),sync:t('Синхронизация')}[back] || t('Назад');
-    return `<div class="gd-bkg"><img data-rl-scene alt="" src="${E(window.rlBackdrop(g))}"></div>
-      <div class="gd-crumb">${button('back','arrow-left',previous,'gd-link')}${icon('chevron-right',15)}
+    return `<div class="gd-crumb">${button('back','arrow-left',previous,'gd-link')}${icon('chevron-right',15)}
         ${E(g.system)}${icon('chevron-right',15)}<span>${E(g.label)}</span></div>
       <div class="gd-hero">
+        <div class="gd-bkg"><img data-rl-scene alt="" src="${E(window.rlBackdrop(g))}"></div>
         <button type="button" class="gd-art" data-gd="artwork" aria-label="${tr('Посмотреть оформление')}">${window.rlArt(g)}</button>
         <div class="gd-title"><h1 title="${E(g.label)}">${E(g.label)}</h1>
           <div class="gd-meta"><b>${E(g.system)}</b>${facts.map(f=>'<i></i>'+f).join('')}</div>
-          <div class="gd-desc"><p>${E(description || status)}</p>
-          ${link('about', description ? t('Описание и источники') : t('Сведения об игре'))}${credit}</div>
-          <div class="gd-actions">${button('edit','pencil',t('Редактировать'),'gd-gold')}
-          ${round('favorite','heart',favorite?t('Убрать из избранного'):t('В избранное'),'aria-pressed="'+favorite+'"')}
-          ${round('more','ellipsis',t('Действия с игрой'))}</div>
+          ${summary?`<div class="gd-desc"><p>${E(summary)}</p></div>`:''}
+          <div class="gd-actions" id="game-actions"></div>
         </div>
       </div>
+      <div id="gd-placement" class="gd-box" role="group" aria-label="${tr('Действия с плейлистом')}" hidden></div>
       <div class="gd-tabs" role="tablist" aria-label="${tr('Карточка игры')}">${Object.entries(tabs).map(([k,label]) =>
-        `<button id="gd-tab-${k}" role="tab" type="button" aria-selected="${tab===k}" aria-controls="gd-pane" tabindex="${tab===k?0:-1}" data-gd="${k}">${tr(label)}${k==='saves' && g.save_count ? '<b>'+E(g.save_count)+'</b>' : ''}${k==='saves' && (g.save_conflicts||g.save_warning)?icon('circle-alert',16):''}</button>`
+        `<button id="gd-tab-${k}" role="tab" type="button" aria-controls="gd-pane" data-gd="${k}">${tr(label)}${k==='saves'?'<span class="gd-count"></span>':''}</button>`
       ).join('')}</div>`;
   }
 
@@ -100,17 +97,63 @@ window.rlGame = (() => {
     return t('Игра на Apple TV');
   }
   const toggle = g => `<button type="button" data-gd="select" role="switch" aria-label="${tr('На Apple TV')}" aria-checked="${Boolean(g.selected)}" class="gd-switch"></button>`;
+  const presentOnTV = g => g.selected && state.online && gameState(g)==='present' && state.files[playlistPath(g)]?.state==='present';
+  function actions(g) {
+    const present = presentOnTV(g), liked = window.rlFavorite(g.path);
+    const label = !g.selected ? t('Добавить на Apple TV') : present ? t('На Apple TV') : gameStatus(g);
+    const favorite = liked ? t('Убрать из избранного') : t('В избранное');
+    const withSaves = !g.selected && g.save_count && settings().push_saves!==false;
+    return `<button type="button" class="gd-btn ${!g.selected?'gd-gold':present?'gd-present':'gd-tint'}"
+        id="where-game" data-gd="${g.selected?'placement':'select'}"
+        title="${E(withSaves?t('На Apple TV с сохранениями'):label)}"
+        ${g.selected?'aria-expanded="false" aria-controls="gd-placement"':''}>
+        ${icon(!g.selected?'monitor-up':present?'monitor-check':'clock-3',20)}<span>${E(label)}</span>${g.selected?icon('chevron-down',15):''}
+      </button>
+      <button type="button" class="gd-btn" id="like-game" data-gd="favorite" aria-pressed="${liked}" title="${E(favorite)}" aria-label="${E(favorite)}">
+        ${icon('heart',20)}<span>${liked?tr('В избранном'):tr('В избранное')}</span>
+      </button>`;
+  }
+  function closePlacement(restore=false) {
+    const menu=$('gd-placement');
+    if(!menu || menu.hidden)return;
+    menu.hidden=true;
+    $('where-game').setAttribute('aria-expanded','false');
+    if(restore)$('where-game').focus({preventScroll:true});
+  }
+  function placement(g) {
+    const menu=$('gd-placement'), trigger=$('where-game');
+    if(!menu.hidden || !g.selected)return closePlacement(true);
+    menu.innerHTML=`<div><b>${presentOnTV(g)?tr('В плейлисте {system}',{system:g.system}):tr('Выбрано для Apple TV')}</b>
+      <small>${E(gameStatus(g))}</small></div>
+      ${button('files','file-check',t('Файлы и проверка'))}${button('select','list-minus',t('Убрать из плейлиста…'))}`;
+    trigger.setAttribute('aria-expanded','true');
+    menu.hidden=false;
+    const rect=trigger.getBoundingClientRect();
+    menu.style.left=Math.max(12,Math.min(rect.left,document.documentElement.clientWidth-menu.offsetWidth-12))+'px';
+    const height=menu.offsetHeight;
+    const top=rect.bottom+height+20>innerHeight && rect.top>height+20 ? rect.top-height-8 : rect.bottom+8;
+    menu.style.top=Math.max(12,Math.min(top,innerHeight-height-12))+'px';
+    menu.querySelector('button').focus({preventScroll:true});
+  }
+  function dismissPlacement(event){
+    if(!event.target.closest?.('#where-game,#gd-placement'))closePlacement();
+  }
+  document.addEventListener('pointerdown',dismissPlacement);
+  document.addEventListener('focusin',dismissPlacement);
+  window.addEventListener('scroll',()=>closePlacement(),{passive:true});
+  window.addEventListener('resize',()=>{closePlacement();view.style.removeProperty('--gd-reserve')});
+
   function device(g) {
-    const present = g.selected && state.online && gameState(g)==='present' && state.files[playlistPath(g)]?.state==='present';
+    const present = presentOnTV(g);
     const count = g.save_conflicts ? t('Конфликты · {count}',{count:g.save_conflicts}) : g.save_count ? fileCount(g.save_count) : t('Подробнее');
     return `<div class="gd-box gd-device">
-      <div class="gd-between"><h3>${icon('tv-minimal',23)}Apple TV</h3>${toggle(g)}</div>
+      <div class="gd-between"><h3>${icon('tv-minimal',23)}Apple TV</h3></div>
       <div class="gd-between"><span class="gd-inline ${present?'gd-ok':''}">${icon(present?'circle-check':'clock-3',16)}${E(gameStatus(g))}</span>
         <small>${E(date(state.checked))}</small></div>
       <button type="button" class="gd-gamefile" data-gd="files">${icon('file-check-2',22)}
         <span>${E(basename(g.path))}<small>${E(g.system)} · ${E(core(g))}</small></span></button>
       <button type="button" data-gd="saves" class="gd-inline gd-save-link">${icon('save')}${tr('Сохранения')}<span>${E(count)}</span>${icon('chevron-right',16)}</button>
-      ${g.selected ? button('sync','refresh-cw',t('Синхронизировать'),'gd-tint') : button('select','monitor-up',g.save_count && settings().push_saves!==false?t('На Apple TV с сохранениями'):t('Добавить на Apple TV'),'gd-tint')}
+      ${g.selected ? button('sync','refresh-cw',t('Синхронизировать библиотеку'),'gd-tint') : ''}
     </div>`;
   }
   function media(g) {
@@ -123,22 +166,30 @@ window.rlGame = (() => {
   }
   function imageBox(img,n) {
     return `<figure><button class="gd-image" type="button" data-gd="zoom" data-n="${n}" aria-label="${tr('Увеличить · {title}',{title:img.label})}" ${img.src?'':'disabled'}>
-      ${img.src?`<img alt="${E(img.label)}" src="${E(img.src)}"><span>${icon('expand',17)}</span>`:icon('image',31)+t('Нет изображения')}
+      ${img.src?`<img data-rl-media alt="${E(img.label)}" src="${E(img.src)}"><span>${icon('expand',17)}</span>`:icon('image',31)+t('Нет изображения')}
     </button><figcaption>${E(img.label)}</figcaption></figure>`;
   }
   function overview(g) {
     const m = meta(g);
+    const region = m.region==='USA'?t('США'):m.region;
+    const description = String(m.description?.text||'').trim();
     const warning = g.compatibility==='unsupported'||g.requires_ecwolf ? g.compatibility_reason : null;
     return `<div class="gd-overview">
-      <div><h2>${tr('Скриншоты')}</h2><div class="gd-shots">${media(g).slice(1).map((img,n)=>imageBox(img,n+1)).join('')}</div></div>
-      <div><h2>${tr('Об игре')}</h2>${fact(t('Платформа'),g.system)}${fact(t('Год выпуска'),m.year)}${fact(t('Разработчик'),m.developer)}
-      ${fact(t('Издатель'),m.publisher)}${fact(t('Язык'),window.rlLanguage(m.language))}${fact(m.players?t('Игроки'):t('Жанр'),m.players||m.genre)}</div>
+      <section class="game-story"><h2>${tr('Об игре')}</h2>
+        ${description?description.split(/\r?\n\s*\r?\n/).map(p=>`<p>${E(p)}</p>`).join(''):`<p>${E(['queued','processing'].includes(m.state)?metadataState(m.state):t('Описание пока не добавлено'))}</p>`}
+        ${sources(m)}
+      </section>
+      <section class="game-facts"><h2>${tr('Характеристики')}</h2>${fact(t('Платформа'),g.system)}${fact(t('Год выпуска'),m.year)}${fact(t('Разработчик'),m.developer)}
+        ${fact(t('Издатель'),m.publisher)}${region?fact(t('Регион'),region):''}${m.language||!region?fact(t('Язык'),window.rlLanguage(m.language)):''}
+        ${fact(t('Жанр'),m.genre)}${m.players?fact(t('Игроки'),m.players):''}
+      </section>
+      <section class="game-shots"><h2>${tr('Скриншоты')}</h2><div class="gd-shots">${media(g).slice(1).map((img,n)=>imageBox(img,n+1)).join('')}</div></section>
       ${device(g)}
     </div>${warning?note(msg(warning),true):''}${g.save_warning ? note(msg(g.save_warning),true) : ''}`;
   }
-  const thumb = img => img.src ? `<img alt="" src="${E(img.src)}">` : icon('image',30);
+  const thumb = img => img.src ? `<img data-rl-media alt="" src="${E(img.src)}">` : icon('image',30);
   function artwork(g) {
-    return headline(t('Оформление'),link('about',t('Источники'))+button('upload','upload',t('Загрузить обложку PNG'),'gd-gold'),
+    return headline(t('Оформление'),button('upload','upload',t('Загрузить обложку PNG'),'gd-gold'),
       t('Тема RetroArch меняет оформление только на Apple TV. Здесь показана карточка Retro Library.'))+
       `<div class="gd-media">${media(g).map(imageBox).join('')}
         <figure><button type="button" class="gd-image gd-example" data-gd="zoom-card" aria-label="${tr('Увеличить карточку Retro Library')}">${window.rlArt(g)}</button>
@@ -164,7 +215,7 @@ window.rlGame = (() => {
   }
   function gameSettings(g) {
     const push = settings().push_saves!==false;
-    return headline(t('Настройки игры'),button('edit','pencil',t('Редактировать')), t('Выбор игры изменяется сразу. Общие правила синхронизации задаются в настройках.'))+
+    return headline(t('Настройки игры'),button('edit','pencil',t('Редактировать карточку')), t('Выбор игры изменяется сразу. Общие правила синхронизации задаются в настройках.'))+
       `<div class="gd-pair"><div class="gd-box gd-pad">
         <h3>${icon('tv-minimal')}${tr('Синхронизация с Apple TV')}</h3>
         <div class="gd-pref"><div><b>${tr('Добавить в плейлист {system}',{system:g.system})}</b><p>${tr('Восстанавливать недостающие файлы при подключении.')}</p></div>${toggle(g)}</div>
@@ -173,7 +224,7 @@ window.rlGame = (() => {
         ${note(t('При снятии выбора игра исчезнет из плейлиста. Её файлы и сохранения останутся на обоих устройствах.'))}
       </div>
       <div class="gd-box gd-pad"><h3>${icon('file')}${tr('Файл на NAS')}</h3><p class="gd-path">${E(g.path)}</p>
-        ${fact(t('Система'),g.system)}${fact(t('Ядро в плейлисте'),core(g))}${fact(t('Язык'),window.rlLanguage(meta(g).language))}${link('files',t('Файлы и совместимость'))}</div></div>`;
+        ${fact(t('Система'),g.system)}${fact(t('Ядро в плейлисте'),core(g))}${fact(t('Язык'),window.rlLanguage(meta(g).language))}${link('files',t('Файлы и совместимость'))}</div></div>${catalogStatus(g)}`;
   }
 
   // Only reload save metadata for the active game. Never apply a late response to another game's view.
@@ -336,11 +387,26 @@ window.rlGame = (() => {
   function sources(m) {
     const urls = [...new Set([m.description?.url,...(m.sources || []),...Object.values(m.artwork_sources||{})].map(publicSource).filter(Boolean))];
     if(!urls.length) return '';
-    return `<div class="gd-sources"><b>${tr('Источники информации и изображений')}</b>
-      ${urls.map(url=>`<a href="${E(url)}" target="_blank" rel="noopener noreferrer">${E(new URL(url).hostname)}${icon('external-link',15)}</a>`).join('')}
-      ${publicSource(m.description?.url)?'<small>'+tr('Wikipedia · CC BY-SA 4.0 · описание может быть сокращено.')+'</small>':''}</div>`;
+    const wiki = publicSource(m.description?.url);
+    const field = {releaseyear:t('год'),genre:t('жанр'),developer:t('разработчик'),publisher:t('издатель')};
+    function sourceName(url) {
+      const {hostname,pathname} = new URL(url);
+      if(hostname.endsWith('.wikipedia.org'))return 'Wikipedia';
+      if(hostname==='www.wikidata.org')return 'Wikidata';
+      if(hostname==='www.mobygames.com')return 'MobyGames';
+      if(hostname==='www.thegameisafootarcade.com' && pathname.endsWith('/Robocop-3-Game-Manual.pdf'))return t('Руководство для NES');
+      if(['github.com','raw.githubusercontent.com'].includes(hostname)){
+        const key=pathname.match(/\/metadat\/([a-z]+)\//)?.[1];
+        if(pathname.startsWith('/libretro/'))return field[key]?'Libretro · '+field[key]:'Libretro';
+        return 'GitHub';
+      }
+      return hostname;
+    }
+    return `<div class="gd-sources game-sources"><span>${tr('Источники')}</span>
+      ${urls.map(url=>`<a href="${E(url)}" target="_blank" rel="noopener noreferrer">${E(sourceName(url))}${icon('external-link',14)}</a>`).join('')}
+      ${wiki && new URL(wiki).hostname.endsWith('.wikipedia.org')?'<small>'+tr('Wikipedia · CC BY-SA 4.0 · описание может быть сокращено.')+'</small>':''}</div>`;
   }
-  function about(g) {
+  function catalogStatus(g) {
     const m = meta(g);
     const fields = {year:t('год'),genre:t('жанр'),developer:t('разработчик'),publisher:t('издатель')};
     const missing = (m.missing_fields||Object.keys(fields).filter(k=>!m[k])).map(k=>fields[k]||k);
@@ -349,9 +415,8 @@ window.rlGame = (() => {
     const message = [msg(m.error), missing.length?t('Не найдены {fields}',{fields:missing.join(', ')}):'',
       m.warnings?.length?t('Часть источников временно недоступна'):'',
       m.next_retry?t('Следующий поиск {time}',{time:fmt(m.next_retry)}):''].filter(Boolean).join('. ');
-    showDialog(g.label,t('Сведения об игре'),`<p>${E(m.description?.text||t('Описание не найдено.'))}</p>
-      ${fact(t('В каталоге'),m.title)}${fact(t('Система'),g.system)}${fact(t('Поиск'),text)}
-      ${sources(m)}${message?note(message):''}<div class="gd-footer">${button('edit','pencil',t('Редактировать'),'gd-gold')}</div>`);
+    return `<div class="gd-footer gd-catalog"><div>${fact(t('В каталоге'),m.title)}${fact(t('Поиск'),text)}</div>
+      ${message?note(message):''}</div>`;
   }
   function edit(g) {
     // Never submit display translations as original library metadata.
@@ -413,29 +478,58 @@ window.rlGame = (() => {
       return;
     }
     if(['saves','history'].includes(tab))loadSaves(g);
-    const html = hero(g)+`<div id="gd-pane" role="tabpanel" aria-labelledby="gd-tab-${tab}">${pages[tab](g)}</div>`;
-    if(html===signature) return;
-    signature=html;
+    const header=hero(g), controls=actions(g), content=pages[tab](g);
+    const tabChanged=view.dataset.tab!==tab;
     const focused = view.contains(document.activeElement) && document.activeElement;
     const key = focused?.dataset?.gd;
-    const x = view.querySelector('.gd-tabs')?.scrollLeft || 0;
-    const nodes = Object.keys(sticky).map($);
-    view.dataset.tab=tab;
-    view.innerHTML = html;
-    for(const node of nodes) {
-      const holder = view.querySelector('[data-gd-'+sticky[node.id]+']') || $('game-check');
-      if(node.parentNode!==holder) holder.append(node);
+    // A shorter tab must not force the browser to scroll the header down.
+    // Reserve only the height already visible, even during asynchronous save reads.
+    if((tabChanged || paneHTML!==content) && heroHTML===header){
+      view.style.setProperty('--gd-reserve',Math.max(0,Math.ceil(innerHeight-view.getBoundingClientRect().top))+'px');
     }
-    if(tab==='files') {
-      $('verify-game').className='gd-btn gd-gold';
-      renderReadiness(g);
+    if(heroHTML!==header) {
+      const pane=$('gd-pane') || document.createElement('div');
+      pane.id='gd-pane';
+      pane.setAttribute('role','tabpanel');
+      view.innerHTML=header;
+      view.append(pane);
+      heroHTML=header;
+      actionHTML='';
     }
-    const bar = view.querySelector('.gd-tabs');
-    bar.scrollLeft = x;
-    const selected = bar.querySelector('[aria-selected=true]');
-    if(selected.offsetLeft < bar.scrollLeft || selected.offsetLeft+selected.offsetWidth>bar.scrollLeft+bar.clientWidth)
-      bar.scrollLeft = selected.offsetLeft-16;
-    if(key) [...view.querySelectorAll('[data-gd]')].find(el=>el.dataset.gd===key && el.dataset.n===focused.dataset.n)?.focus({preventScroll:true});
+    if(actionHTML!==controls){
+      closePlacement();
+      $('game-actions').innerHTML=controls;
+      actionHTML=controls;
+    }
+    const count=view.querySelector('.gd-count');
+    const badge=String(g.save_count||'');
+    const warning=Boolean(g.save_conflicts||g.save_warning);
+    if(count.dataset.count!==badge||count.dataset.warning!==String(warning)){
+      count.innerHTML=(badge?'<b>'+E(badge)+'</b>':'')+(warning?icon('circle-alert',16):'');
+      count.dataset.count=badge;
+      count.dataset.warning=String(warning);
+    }
+    for(const el of view.querySelectorAll('[role=tab]')){
+      const active=el.dataset.gd===tab;
+      el.setAttribute('aria-selected',String(active));
+      el.tabIndex=active?0:-1;
+    }
+    if(tabChanged || paneHTML!==content){
+      const pane=$('gd-pane'), nodes=Object.keys(sticky).map($);
+      view.dataset.tab=tab;
+      pane.setAttribute('aria-labelledby','gd-tab-'+tab);
+      pane.innerHTML=content;
+      paneHTML=content;
+      for(const node of nodes) {
+        const holder = pane.querySelector('[data-gd-'+sticky[node.id]+']') || $('game-check');
+        if(node.parentNode!==holder) holder.append(node);
+      }
+      if(tab==='files') {
+        $('verify-game').className='gd-btn gd-gold';
+        renderReadiness(g);
+      }
+    }
+    if(key&&!focused.isConnected) [...view.querySelectorAll('[data-gd]')].find(el=>el.dataset.gd===key && el.dataset.n===focused.dataset.n)?.focus({preventScroll:true});
   }
 
   async function act(action, el, g) {
@@ -456,7 +550,7 @@ window.rlGame = (() => {
       case 'upload':
         coverGame=g;$('cover-input').click();break;
       case 'zoom-card':
-        showDialog(t('В Retro Library'),g.label,`<img class="gd-zoom" alt="" src="${E(window.rlCardURL(g))}">`);break;
+        showDialog(t('В Retro Library'),g.label,`<img data-rl-media class="gd-zoom" alt="" src="${E(window.rlCardURL(g))}">`);break;
       case 'pick-png': $('gd-png').click();break;
       case 'save-png': {
         const file=el.files[0];
@@ -471,18 +565,12 @@ window.rlGame = (() => {
         }
         break;
       }
-      case 'more':
-        showDialog(t('Действия с игрой'),g.label,
-          `<div class="gd-list">${button('about','book-open',t('Описание и источники'))}
-          ${button('artwork','images',t('Оформление игры'))}${button('files','file',t('Файлы и проверка'))}
-          ${button('saves','save',t('Сохранения'))}${button('settings','settings',t('Настройки игры'))}</div>`);
-        break;
+      case 'placement': placement(g);break;
       case 'zoom': {
         const image=media(g)[n];
-        if(image.src)showDialog(image.label,g.label,`<img class="gd-zoom" alt="${image.label}" src="${E(image.src)}">`);
+        if(image.src)showDialog(image.label,g.label,`<img data-rl-media class="gd-zoom" alt="${image.label}" src="${E(image.src)}">`);
         break;
       }
-      case 'about': about(g);break;
       case 'edit': edit(g);break;
       case 'apply-edit': {
         const fields=Object.fromEntries(new FormData($('gd-edit')));
@@ -495,6 +583,7 @@ window.rlGame = (() => {
         await post('/api/metadata',{path:g.path,chosen:action==='match'?$('gd-candidate').value:undefined});
         dialog.close();toast(t('Поиск информации запущен'));await refresh();break;
       case 'select':
+        closePlacement(true);
         if(!g.selected && !allowSelection([g.path]))return;
         if(g.selected && !confirm(t('Убрать игру из плейлиста Apple TV? Файлы и сохранения останутся на NAS и на приставке.')))return;
         await post('/api/selection',{paths:[g.path],selected:!g.selected});
@@ -551,6 +640,9 @@ window.rlGame = (() => {
     if(button) run(button.dataset.gd,button);
   });
   view.addEventListener('keydown',e=>{
+    if(e.key==='Escape' && !$('gd-placement').hidden){
+      e.preventDefault();closePlacement(true);return;
+    }
     if(!e.target.matches('[role=tab]')||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
     e.preventDefault();
     const keys=Object.keys(tabs);
