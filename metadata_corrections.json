@@ -1,5 +1,22 @@
 [
   {
+    "system": "NES", "titles": ["RoboCop 3"],
+    "source": "https://www.mobygames.com/game/123180/robocop-3/releases/nes/",
+    "reason": "The NES game is distinct from the Amiga version. The NES manual describes five levels and separate damage to body parts.",
+    "facts": {"developer": "Probe Software", "publisher": "Ocean Software", "year": "1992", "genre": "Platform"},
+    "manual_url": "https://www.thegameisafootarcade.com/wp-content/uploads/2017/03/Robocop-3-Game-Manual.pdf",
+    "descriptions": {
+      "ru": {
+        "summary": "Корпорация OCP выселяет жителей Детройта. Робокоп встаёт на их защиту.",
+        "text": "На месте жилого квартала Кадиллак-Хайтс корпорация OCP планирует построить Дельта-Сити. Робокоп присоединяется к сопротивлению. За пять уровней ему предстоит выручить напарницу Льюис, пройти через заброшенный завод и сразиться с танком, маневрируя в воздухе на реактивном ранце.\n\nПовреждения влияют на управление. Если пострадали ноги, Робокопу труднее ходить, а при повреждении рук оружие даёт осечки. Между уровнями вы решаете, какие части тела починить за собранные жетоны."
+      },
+      "en": {
+        "summary": "When OCP evicts families in Detroit, RoboCop comes to their defense.",
+        "text": "OCP plans to clear Cadillac Heights to make way for Delta City. RoboCop joins the resistance. Across five stages, he comes to the aid of his partner Lewis, crosses an abandoned factory and takes to the air with a jetpack to battle a tank.\n\nDamage affects how RoboCop moves and fights. Damaged legs slow him down, while hits to his arms can make his gun misfire. Between stages, you decide which parts to repair with the tokens you collected."
+      }
+    }
+  },
+  {
     "system": "NES", "titles": ["Kung Fu"], "entity": "Q1319139",
     "source": "https://en.wikipedia.org/wiki/Kung-Fu_Master_(video_game)",
     "reason": "The NES port of Kung-Fu Master was released as Kung Fu."

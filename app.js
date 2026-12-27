@@ -34,6 +34,23 @@ function renderView(){
  if(selectedView==='backup')renderBackups();
  window.managedUI?.update(selectedView,state);
 }
+// Shared by the home carousel and the persistent game header. Keep the
+// original, attributed description intact for Overview and the editor.
+function rlSummary(game){
+ const desc=RL.metadata(game)?.description;
+ const text=String(desc?.summary?.trim()||desc?.text||'').trim().replace(/\s+/g,' ');
+ const limit=154;
+ if(!text)return '';
+ if(!desc?.summary){
+  const end=text.match(/^.{36,153}?[.!?…](?=\s|$)/u);
+  if(end)return end[0];
+ }
+ const chars=Array.from(text);
+ if(chars.length<=limit)return text;
+ const start=chars.slice(0,limit-1).join('');
+ const split=start.lastIndexOf(' ');
+ return (split>limit/2?start.slice(0,split):start).replace(/[,;:\s–—-]+$/u,'')+'…';
+}
 function gameState(g){if(!g.selected)return 'disabled';if(g.missing_files?.length)return 'blocked';const values=[g.path,...(g.dependencies||[])].map(p=>state.files[p]?.state||'unknown');for(const s of ['blocked','conflict','held','missing','update','unknown'])if(values.includes(s))return s;return 'present'}
 function platformIcon(system,badge=false){
  const platform=state.platforms?.[system]||system;
@@ -111,6 +128,7 @@ function renderProgress({phase,online,error,checked,progress:p}){
  else if(step==='blocked'&&!msg)msg=RL.t('Остались недоступные файлы. Проверьте комплектность дисков и дорожек на NAS.');
  $('connection-banner').textContent=msg;
  $('connection-banner').hidden=!msg;
+ window.rlUpdateHomeSync?.(state);
  setMeter('games',p?.games,p?.games_total);
  setMeter('files',p?.files,p?.files_total);
  for(const key of Object.keys(categories))$('queue-'+key).textContent=p?.queue[key]??'—';
@@ -158,6 +176,7 @@ let progressRequest=false,revision=0;
 function serviceError(e){
  $('connection-banner').hidden=false;
  $('connection-banner').textContent=RL.t('Не удалось связаться с сервисом NAS.')+' '+e.message;
+ if(state)window.rlUpdateHomeSync?.({...state,serviceError:$('connection-banner').textContent});
  $('speed').textContent='—';
  $('queue-eta').textContent=RL.t('Нет связи с NAS');
  $('file-eta').textContent='';
@@ -206,7 +225,7 @@ function drawStats(){
 }
 window.addEventListener('rl-language',()=>{
  window.managedUI?.languageChanged?.();
- if(!state)return;
+ if(!state)return window.rlHeader?.();
  drawStats();
  renderQueue();
  renderView();

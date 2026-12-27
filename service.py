@@ -351,6 +351,44 @@ def start_verification(path):
         raise
 
 
+def sync_summary(checked, counts, files):
+    """Only historical totals for the home view, never input to recovery."""
+    summary = {k: counts[k] for k in ('games', 'games_total', 'files', 'files_total')}
+    summary['checked'] = checked
+    for key, prefixes in (('playlists', ('playlists/',)), ('saves', ('saves/', 'states/'))):
+        states = [item['state'] for path, item in files.items() if path.startswith(prefixes)]
+        summary[key] = states.count('present')
+        summary[key + '_total'] = len(states)
+    return summary
+
+
+def remember_summary():
+    summary = sync_summary(status['last_success'], recovery.counts, status['files'])
+    status['last_sync_summary'] = summary
+    try:
+        atomic_json(STATE / 'last-sync-summary.json', {'target': TARGET, 'summary': summary})
+    except OSError as exc:
+        event('Не удалось сохранить сводку синхронизации: ' + str(exc))
+
+
+def previous_summary():
+    try:
+        data = read_json(STATE / 'last-sync-summary.json', {})
+        if not isinstance(data, dict) or data.get('target') != TARGET:
+            return None
+        summary = data.get('summary')
+        if not isinstance(summary, dict) or not isinstance(summary.get('checked'), str):
+            return None
+        time.strptime(summary['checked'], '%Y-%m-%dT%H:%M:%SZ')
+        for key in ('games', 'files', 'playlists', 'saves'):
+            value, total = summary.get(key), summary.get(key + '_total')
+            if type(value) is not int or type(total) is not int or not 0 <= value <= total:
+                return None
+        return summary
+    except (OSError, ValueError):
+        return None
+
+
 def scan_once(*, verify_path=None, owned=False):
     global recovery
     if not owned and not sync_lock.acquire(blocking=False):
@@ -437,6 +475,7 @@ def scan_once(*, verify_path=None, owned=False):
                                               done=ok, total=len(scope), problems=problems)
                 if not verify_path:
                     status['last_success'] = now()
+                    remember_summary()
                 event(f'Глубокая проверка: совпало {ok} из {len(scope)}. На Apple TV ничего не записано.')
                 return
         # Content first, playlists last. Existing ROMs, BIOS and artwork are never overwritten.
@@ -504,6 +543,7 @@ def scan_once(*, verify_path=None, owned=False):
             checks.save()
             atomic_json(STATE / 'acknowledged.json', acknowledged)
             status.update(phase='idle', current=None, checked=now(), last_success=now())
+            remember_summary()
         themes.run_pending(server, dav)
         try:
             themes.sync_art(server, dav, games)
@@ -1005,6 +1045,7 @@ def progress_snapshot():
     tracker = recovery
     result = {key: status[key] for key in ('phase', 'online', 'error', 'checked')}
     result['save_sync'] = status.get('save_sync', {})
+    result['last_sync_summary'] = status.get('last_sync_summary')
     result['verification'] = status.get('verification')
     result['progress'] = tracker.snapshot(result['phase']) if tracker else None
     return result
@@ -1350,6 +1391,7 @@ def main():
     if not library_v2.settings(sys.modules[__name__])['auto']:
         status['phase'] = 'idle'
     status['restore'] = read_json(STATE / 'last-restore.json', {})
+    status['last_sync_summary'] = previous_summary()
     if os.getenv('METADATA_ENABLED', 'true').lower() == 'true':
         from metadata import MetadataManager
         metadata_manager = MetadataManager(sys.modules[__name__])

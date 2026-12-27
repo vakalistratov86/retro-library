@@ -89,6 +89,32 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(FakeDAV.publishes, [])
         self.assertIsNone(s.progress_snapshot()['progress'])
 
+    def test_home_summary_is_historical_and_bound_to_one_target(self):
+        self.file('downloads/Library/NES/new.nes')
+        with patch.object(s, 'DAV', FakeDAV):
+            s.scan_once()
+            prior = s.previous_summary()
+            self.assertEqual(prior['files'], 1)
+            self.assertEqual(prior, s.progress_snapshot()['last_sync_summary'])
+            FakeDAV.fail = True
+            s.scan_once()
+            self.assertEqual(s.status['phase'], 'waiting')
+            self.assertEqual(prior, s.previous_summary())
+        with patch.object(s, 'TARGET', 'other-host'):
+            self.assertIsNone(s.previous_summary())
+        with patch.object(s, 'recovery', None):
+            self.assertIsNone(s.progress_snapshot()['progress'])
+        (s.STATE / 'last-sync-summary.json').write_text('invalid', 'utf-8')
+        self.assertIsNone(s.previous_summary())
+
+    def test_home_summary_distinguishes_files_playlists_and_save_slots(self):
+        results = {'saves/one.srm': {'state': 'present'}, 'states/two.state': {'state': 'conflict'},
+                   'playlists/NES.lpl': {'state': 'present'}, 'playlists/DOS.lpl': {'state': 'update', 'size': 1}}
+        s1 = s.sync_summary('time', s.Recovery([], results).counts, results)
+        self.assertEqual((s1['games_total'], s1['files'], s1['files_total']), (0, 2, 4))
+        self.assertEqual((s1['saves'], s1['saves_total']), (1, 2))
+        self.assertEqual((s1['playlists'], s1['playlists_total']), (1, 2))
+
     def test_bad_optional_theme_cannot_fail_library_sync(self):
         self.file('downloads/Library/NES/new.nes')
         with patch.object(s, 'DAV', FakeDAV), patch.object(s.themes, 'sync_art', side_effect=ValueError('bad card')):

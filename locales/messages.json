@@ -1,4 +1,5 @@
 {
+  "Не удалось сохранить сводку синхронизации: ": "Could not save the sync summary: ",
   "Некорректный путь в данных архива": "Invalid archive entry path",
   "Игра должна находиться внутри downloads": "The game must be inside downloads",
   "Некорректный плейлист в копии или библиотеке": "Invalid playlist in backup or library",

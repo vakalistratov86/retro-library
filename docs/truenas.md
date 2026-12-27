@@ -2,6 +2,14 @@
 
 [Русский](truenas.ru.md) · [Retro Library](../README.md) · [Releases](releases.md) · [Backups](backup-recovery.md)
 
+## Why run Retro Library on TrueNAS?
+
+Retro Library keeps your collection on the NAS so a [tvOS cache purge](https://developer.apple.com/videos/play/wwdc2023/10256/?time=981) does not mean uploading every game again. [Libretro documents the risk to games, saves and save states](https://docs.libretro.com/guides/install-ios/#tvos). With automatic checks enabled, Retro Library waits for the RetroArch file server on Apple TV, then checks your selection and restores missing files from the NAS.
+
+Use persistent datasets for **both** mounts. `/library` holds the collection and `/state` keeps your selection, settings and [save history](saves.md). Leave RetroArch open after exiting a game so the service can copy supported saves to the NAS. Only previously synced progress can be recovered. Back up both datasets together.
+
+This guide covers a **Custom App** installed with Docker Compose. It does not require a TrueNAS catalog entry.
+
 ## Build the release candidate from source
 
 **Retro Library 2.0.0-rc.1.** Use a separate Docker test host. Run these commands from the 2.0 source directory to build a local image and test its startup.

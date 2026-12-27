@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+from functools import lru_cache
 from pathlib import Path
 import queue
 import re
@@ -142,9 +143,41 @@ def normalize(title):
     return re.sub(r'[^a-z0-9а-я]', '', text)
 
 
-def correction_for(title, system):
+@lru_cache(maxsize=1)
+def _corrections():
     entries = json.loads(Path(__file__).with_name('metadata_corrections.json').read_text('utf-8'))
-    return next((e for e in entries if e['system'] == system and normalize(title) in {normalize(t) for t in e['titles']}), {})
+    return {(e['system'], normalize(title)): e for e in entries for title in e['titles']}
+
+
+def correction_for(title, system):
+    return _corrections().get((system, normalize(title)), {})
+
+
+def card_record(game):
+    """Project reviewed platform descriptions without rewriting existing libraries."""
+    record = game['metadata']
+    if record.get('manual') or record.get('state') != 'ready':
+        return record
+    title = record.get('title') or game['label']
+    entry = correction_for(title, game['system'])
+    descriptions = entry.get('descriptions')
+    if not descriptions:
+        return record
+    translations = _translations(record)
+    for language, data in descriptions.items():
+        fields = translations.setdefault(language, {})
+        for field in entry['facts']:
+            fields.pop(field, None)
+        fields['description'] = dict(data, language=language, url=entry['manual_url'])
+    primary = (record.get('description') or {}).get('language')
+    if primary not in descriptions:
+        primary = next(iter(descriptions))
+    result = dict(record, **entry['facts'], sources=[entry['source']], translations=translations,
+                  field_sources=dict.fromkeys(entry['facts'], entry['source']),
+                  description=translations[primary]['description'])
+    if '(USA)' in title:
+        result['region'] = 'USA'
+    return result
 
 
 def missing_fields(record):
