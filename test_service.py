@@ -30,7 +30,9 @@ class FakeDAV:
             destination.write_bytes(content)
         return hashlib.sha256(content).hexdigest(), len(content)
 
-    def publish(self, rel, local, overwrite=False, progress=None):
+    def publish(self, rel, local, overwrite=False, progress=None, expected_remote=None):
+        if expected_remote is not None and self.remote_hash(rel)[0] != expected_remote:
+            raise RuntimeError('Remote changed during transfer')
         if rel in self.data and not overwrite:
             raise RuntimeError('overwrite refused')
         self.data[rel] = local.read_bytes()

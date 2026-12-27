@@ -24,6 +24,9 @@ from recovery import Recovery
 import profiles
 import themes
 import theme_catalog
+import game_files
+import integrity
+import playlist_conflicts
 
 metadata_manager = None
 recovery = None
@@ -31,6 +34,7 @@ recovery = None
 ROOT = Path(os.getenv('LIBRARY_ROOT', '/library'))
 STATE = Path(os.getenv('STATE_ROOT', '/state'))
 APP = Path(__file__).parent
+VERSION = (APP / 'VERSION.txt').read_text('ascii').strip()
 TARGET = os.getenv('APPLE_TV_HOST', '127.0.0.1')
 INTERVAL = int(os.getenv('SYNC_INTERVAL', '60'))
 PORT = int(os.getenv('PORT', '8080'))
@@ -74,7 +78,7 @@ def atomic_json(path, data):
 
 def digest(path, algorithm='sha256'):
     stat = path.stat()
-    key = (str(path), stat.st_size, stat.st_mtime_ns, algorithm)
+    key = (str(path), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_ino, algorithm)
     if key not in hash_cache:
         with path.open('rb') as f:
             hash_cache[key] = hashlib.file_digest(f, algorithm).hexdigest()
@@ -124,43 +128,26 @@ def inventory():
 
 
 def disc_dependencies(rel):
-    """Resolve M3U -> CUE -> tracks once, for both selection and progress."""
-    pending = [rel]
-    seen = {rel}
-    for path in pending:
-        if len(pending) > 1000:
-            raise ValueError('Слишком много зависимостей диска')
-        if PurePosixPath(path).suffix.lower() not in ('.cue', '.m3u'):
-            continue
-        local = safe_path(ROOT, path)
-        if not local.is_file():
-            continue
-        content = local.read_text('utf-8-sig', errors='replace')
-        if path.lower().endswith('.cue'):
-            refs = re.findall(r'FILE\s+"([^"]+)"', content, re.I)
-        else:
-            refs = [v.strip() for v in content.splitlines() if v.strip() and not v.startswith('#')]
-        for ref in refs:
-            dep = (PurePosixPath(path).parent / ref).as_posix()
-            safe_path(ROOT, dep)
-            if dep not in seen:
-                seen.add(dep)
-                pending.append(dep)
-    return pending[1:]
+    return game_files.dependencies(rel, lambda path: safe_path(ROOT, path))
 
 
 def catalog():
     games = []
+    build = os.getenv('RETROARCH_BUILD', 'unknown')
     selection = read_json(STATE / 'selection.json', {})
     metadata = read_json(STATE / 'metadata.json', {})
-    for system, (db, core, core_name, extensions) in SYSTEMS.items():
+    for system, (db, *_) in SYSTEMS.items():
         playlist = read_json(ROOT / 'playlists' / (db + '.lpl'), {'items': []})
         for item in playlist['items']:
             rel = item['path'].split('RetroArch/', 1)[-1]
             artlabel = re.sub(r'[&*/:`<>?\\|]', '_', item['label'])
             cover = 'thumbnails/' + db + '/Named_Boxarts/' + artlabel + '.png'
-            dependencies = disc_dependencies(rel)
-            games.append({'system': system, 'label': item['label'], 'path': rel, 'dependencies': dependencies, 'selected': selection.get(rel, True), 'metadata': metadata.get(rel, {}), 'cover': cover if (ROOT / cover).is_file() else None})
+            dependencies, missing = game_files.requirements(rel, lambda path: safe_path(ROOT, path))
+            games.append({'system': system, 'label': item['label'], 'path': rel,
+                          'dependencies': dependencies, 'missing_files': missing,
+                          'selected': selection.get(rel, True), 'metadata': metadata.get(rel, {}),
+                          'cover': cover if (ROOT / cover).is_file() else None,
+                          **game_files.core_info(item, rel, build)})
     return games
 
 
@@ -178,11 +165,21 @@ def sync_sources(games=None):
         label = re.sub(r'[&*/:`<>?\\|]', '_', game['label'])
         game['artwork'] = [f'thumbnails/{db}/{kind}/{label}.png' for kind in ('Named_Boxarts', 'Named_Snaps', 'Named_Titles')]
         paths.update(game['artwork'])
-        (selected if game['selected'] else excluded).update(paths)
+        # An incomplete local set cannot be repaired on the device. Wait for
+        # the missing files, keeping this game's existing playlist entry intact.
+        (selected if game['selected'] and not game.get('missing_files') else excluded).update(paths)
     excluded.difference_update(selected)  # Shared tracks stay while any selected game needs them.
-    sources = {rel: safe_path(ROOT, rel) for rel in files if rel not in excluded and (rel in selected or selection.get(rel, True))}
-    if games:
-        sources = {rel: p for rel, p in sources.items() if not rel.startswith('thumbnails/') or rel in selected}
+    # A complete selected package owns all its files even when old per-file
+    # flags disabled a track or ecwolf.pk3. Orphan ECWolf files stay on the NAS.
+    sources = {}
+    folders = game_files.bundle_folders(files)
+    for rel in files:
+        if rel in excluded:
+            continue
+        if rel not in selected and (game_files.managed_only(rel, folders) or not selection.get(rel, True)
+                                    or (games and rel.startswith('thumbnails/'))):
+            continue
+        sources[rel] = safe_path(ROOT, rel)
     carousel = read_json(STATE / 'theme-art.json', {}).get('carousel')
     for system, (db, *_rest) in SYSTEMS.items():
         rel = 'playlists/' + db + '.lpl'
@@ -203,10 +200,10 @@ def sync_sources(games=None):
 def set_selection(paths, selected):
     if not isinstance(paths, list) or not isinstance(selected, bool):
         raise ValueError('Нужны список игр и состояние выбора')
-    known = {g['path'] for g in catalog()}
-    if not paths or len(paths) > 2000 or any(p not in known for p in paths):
-        raise ValueError('Неизвестная игра')
     with lock:
+        known = {g['path'] for g in catalog()}
+        if not paths or len(paths) > 2000 or any(not isinstance(p, str) or p not in known for p in paths):
+            raise ValueError('Неизвестная игра')
         current = read_json(STATE / 'selection.json', {})
         current.update({p: selected for p in paths})
         atomic_json(STATE / 'selection.json', current)
@@ -281,7 +278,7 @@ class DAV:
         finally:
             conn.close()
 
-    def publish(self, rel, local, overwrite=False, progress=None):
+    def publish(self, rel, local, overwrite=False, progress=None, expected_remote=None):
         staging = 'downloads/RetroArch-Sync-Temp/' + hashlib.sha256(rel.encode()).hexdigest() + '.part'
         self.mkdirs(str(PurePosixPath(staging).parent))
         self.mkdirs(str(PurePosixPath(rel).parent))
@@ -303,21 +300,46 @@ class DAV:
         actual, size = self.remote_hash(staging, progress=progress)
         if actual != digest(local) or size != local.stat().st_size:
             raise RuntimeError('Контрольная сумма после передачи не совпадает: ' + rel)
+        if expected_remote is not None and self.remote_hash(rel)[0] != expected_remote:
+            raise RuntimeError('Плейлист на Apple TV изменился во время передачи. Повторите сравнение.')
         self.request('MOVE', '/' + staging, headers={'Destination': 'http://' + TARGET + ':8080/' + quote(rel, safe='/'), 'Overwrite': 'T' if overwrite else 'F'})
 
 
-def scan_once():
-    global recovery
+def start_verification(path):
+    if not isinstance(path, str):
+        raise ValueError('Укажите игру или выберите проверку библиотеки')
     if not sync_lock.acquire(blocking=False):
+        raise ValueError('Дождитесь окончания синхронизации и повторите проверку')
+    try:
+        with lock:
+            if path and not any(g['path'] == path and g['selected'] for g in catalog()):
+                raise ValueError('Игра не выбрана для синхронизации')
+            status['verification'] = dict(phase='running', path=path, done=0, total=0)
+        threading.Thread(target=scan_once, kwargs={'verify_path': path, 'owned': True}, daemon=True).start()
+    except Exception:
+        sync_lock.release()
+        raise
+
+
+def scan_once(*, verify_path=None, owned=False):
+    global recovery
+    if not owned and not sync_lock.acquire(blocking=False):
         return
+    deep = verify_path is not None
+    server = sys.modules[__name__]
     connected = False
     try:
         dav = DAV()
+        checks = integrity.Checks(server)
         with lock:
             status.update(phase='scanning', error='')
             games = catalog()
             sources = sync_sources(games)
-            files = {rel: p.stat().st_size for rel, p in sources.items()}
+            stamps = {rel: integrity.fingerprint(p) for rel, p in sources.items()}
+            files = {rel: stamp[0] for rel, stamp in stamps.items()}
+            if deep:
+                scope = integrity.targets(server, games, sources, verify_path)
+                status['verification'] = dict(phase='running', path=verify_path, done=0, total=len(scope))
         dav.listing('')  # Identity check: never interpret an unreachable server as an empty library.
         connected = True
         listing_cache = {}
@@ -325,6 +347,14 @@ def scan_once():
         results = {}
         acknowledged = read_json(STATE / 'acknowledged.json', {})
         for rel, size in files.items():
+            if deep and rel not in scope:
+                prior = status['files'].get(rel)
+                results[rel] = prior if prior and prior['size'] == size else dict(state='unknown', size=size)
+                if rel in checks.previous:
+                    checks.records[rel] = checks.previous[rel]
+                continue
+            if deep:
+                status['verification']['current'] = rel
             parent = str(PurePosixPath(rel).parent)
             if parent not in listing_cache:
                 entries = dav.listing(parent)
@@ -332,10 +362,12 @@ def scan_once():
             remote = listing_cache[parent].get(PurePosixPath(rel).name)
             state = 'missing' if remote is None else ('present' if remote.get('size') == size else 'conflict')
             local = sources[rel]
+            evidence = {}
             if rel.startswith('playlists/') and remote is not None:
                 remote_digest, _ = dav.remote_hash(rel)
                 with lock:
-                    local_digest = digest(local)
+                    local_digest = integrity.hash_local(local)
+                evidence = dict(verification='sha256', verified_at=now())
                 if remote_digest == local_digest:
                     acknowledged[rel] = local_digest
                     state = 'present'
@@ -343,12 +375,37 @@ def scan_once():
                     state = 'update'
                 else:
                     state = 'conflict'
-            results[rel] = {'state': state, 'size': size, 'remote_size': remote.get('size') if remote else None}
+            elif state == 'present':
+                evidence = checks.compare(rel, local, dav, force=deep)
+                state = evidence['state']
+            elif state == 'conflict':
+                checks.records[rel] = dict(local=stamps[rel], match=False)
+            results[rel] = {'state': state, 'size': size, 'remote_size': remote.get('size') if remote else None, **evidence}
+            if deep:
+                status['verification']['done'] += 1
             if state in ('missing', 'update'):
                 missing.append((rel, state))
+        for game in games:
+            if game['selected']:
+                for rel in game.get('missing_files', ()):
+                    results[rel] = dict(state='blocked', size=0, remote_size=None)
+                    if deep and (not verify_path or game['path'] == verify_path):
+                        scope.add(rel)
+        integrity.hold_conflicting_sets(games, results)
+        missing = [(p, st) for p, st in missing if results[p]['state'] == st]
         with lock:
             recovery = Recovery(games, results)
-            status.update(online=True, files=results, checked=now(), phase='syncing' if missing else 'idle')
+            status.update(online=True, files=results, checked=now(), phase='syncing' if missing and not deep else 'idle')
+            checks.save()
+            if deep:
+                problems = sorted(p for p in scope if results[p]['state'] != 'present')
+                ok = len(scope) - len(problems)
+                status['verification'] = dict(phase='complete', path=verify_path, checked=now(),
+                                              done=ok, total=len(scope), problems=problems)
+                if not verify_path:
+                    status['last_success'] = now()
+                event(f'Глубокая проверка: совпало {ok} из {len(scope)}. На Apple TV ничего не записано.')
+                return
         # Content first, playlists last. Existing ROMs, BIOS and artwork are never overwritten.
         for rel, previous in sorted(missing, key=lambda x: (x[0].startswith('playlists/'), x[0])):
             with lock:
@@ -362,7 +419,11 @@ def scan_once():
                 status['current'] = rel
                 recovery.start(rel)
                 latest_sources = sync_sources()
-                if latest_sources.keys() != sources.keys() or latest_sources[rel].stat().st_size != files[rel]:
+                required = {rel}
+                if rel.startswith('playlists/'):
+                    required.update(p for g in game_paths for p in recovery.required.get(g, {g}))
+                if latest_sources.keys() != sources.keys() or any(
+                        integrity.fingerprint(latest_sources[p]) != stamps[p] for p in required):
                     recovery.current = None
                     wake.set()
                     break
@@ -379,8 +440,14 @@ def scan_once():
                     backup = STATE / 'playlist-history' / (uuid.uuid4().hex + '.lpl')
                     backup.parent.mkdir(exist_ok=True)
                     dav.remote_hash(rel, backup)
-                dav.publish(rel, local, overwrite=previous == 'update', progress=recovery.measure)
-                results[rel]['state'] = 'present'
+                options = {'expected_remote': acknowledged[rel]} if previous == 'update' else {}
+                stamp = integrity.fingerprint(local)
+                dav.publish(rel, local, overwrite=previous == 'update', progress=recovery.measure, **options)
+                if stamp != integrity.fingerprint(local):
+                    raise RuntimeError('Файл на NAS изменился во время передачи: ' + rel)
+                results[rel].update(state='present', verification='sha256', verified_at=now())
+                if not rel.startswith('playlists/'):
+                    checks.record(rel, stamp, True)
                 results[rel]['remote_size'] = local.stat().st_size
                 recovery.finish()
                 status['current'] = None
@@ -389,9 +456,9 @@ def scan_once():
                 atomic_json(STATE / 'acknowledged.json', acknowledged)
             event(('Обновлён плейлист: ' if previous == 'update' else 'Восстановлен: ') + rel)
         with lock:
+            checks.save()
             atomic_json(STATE / 'acknowledged.json', acknowledged)
             status.update(phase='idle', current=None, checked=now(), last_success=now())
-        server = sys.modules[__name__]
         themes.run_pending(server, dav)
         try:
             themes.sync_art(server, dav, games)
@@ -400,6 +467,8 @@ def scan_once():
             event('Не удалось обновить миниатюры темы: ' + str(exc))
     except Exception as exc:
         with lock:
+            if deep:
+                status['verification'] = dict(phase='error', path=verify_path, error=str(exc))
             status.update(online=connected, phase='error' if connected else 'waiting', current=None, error=str(exc), checked=now())
         event(('Ошибка синхронизации: ' if connected else 'Ожидание RetroArch: ') + str(exc))
     finally:
@@ -488,7 +557,7 @@ def backup_files():
     for p in APP.iterdir():
         if p.is_file() and (p.suffix in ('.py', '.html', '.js', '.css', '.json', '.txt', '.md', '.yaml') or p.name == 'Dockerfile'):
             files.append((p, 'service/' + p.name))
-    for name in ('acknowledged.json', 'capture-latest.json', 'selection.json', 'metadata.json'):
+    for name in ('acknowledged.json', 'capture-latest.json', 'selection.json', 'metadata.json', 'theme-favorites.json'):
         if (STATE / name).is_file():
             files.append((STATE / name, 'state/' + name))
     latest = read_json(STATE / 'capture-latest.json', {})
@@ -502,10 +571,17 @@ def backup_files():
 
 def verify_archive(path):
     with tarfile.open(path, 'r:') as archive:
-        manifest_file = archive.extractfile('manifest.json')
-        if manifest_file is None:
-            raise ValueError('Нет манифеста резервной копии')
-        manifest = json.load(manifest_file)
+        headers = [m for m in archive if m.name == 'manifest.json']
+        if len(headers) != 1 or not headers[0].isfile() or headers[0].size > 32 * 1024**2:
+            raise ValueError('Некорректный манифест резервной копии')
+        with archive.extractfile(headers[0]) as manifest_file:
+            manifest = json.load(manifest_file)
+        if (not isinstance(manifest, dict) or not isinstance(manifest.get('files'), dict)
+                or not isinstance(manifest.get('created'), str)):
+            raise ValueError('Некорректный состав манифеста')
+        capture = manifest.get('capture')
+        if capture is not None and (not isinstance(capture, dict) or not isinstance(capture.get('captured'), str)):
+            raise ValueError('Некорректные данные о сохранениях')
         expected = manifest['files']
         seen = set()
         for member in archive:
@@ -557,6 +633,10 @@ def restore_member(name):
         return 'profile', name[len('state/'):]
     if name == 'state/selection.json':
         return 'selection', 'selection.json'
+    if name == 'state/metadata.json':
+        return 'cards', 'metadata.json'
+    if name == 'state/theme-favorites.json':
+        return 'favorites', 'theme-favorites.json'
     if name.startswith('library/'):
         rel = name[len('library/'):]
         safe_path(ROOT, rel)
@@ -574,8 +654,11 @@ def restore_member(name):
     return 'skip', name  # Never restore or execute service code supplied by an archive.
 
 
-def restore_plan(manifest):
+def restore_plan(manifest, path=None, merged=None):
+    import backup_merge
+    settings_bytes = 0
     plan = {'add': 0, 'replace': 0, 'unchanged': 0, 'saves': 0, 'profiles': 0, 'settings': 0,
+            'games_preserved': 0, 'metadata_count': 0, 'favorites_count': 0, 'state_changes': 0,
             'selection': False, 'bytes': 0, 'capture': manifest.get('capture')}
     for name, item in manifest['files'].items():
         kind, rel = restore_member(name)
@@ -592,13 +675,18 @@ def restore_plan(manifest):
             plan['saves'] += 1
             if profiles.allowed(rel):
                 plan['settings'] += 1
+                settings_bytes += item['size']
+                if plan['settings'] > 4000 or item['size'] > 8 * 1024**2 or settings_bytes > profiles.MAX_TOTAL:
+                    raise ValueError('Превышен размер профиля в резервной копии')
             plan['bytes'] += item['size']
-        elif kind in ('profile', 'selection'):
+        elif kind in ('profile', 'selection', 'cards', 'favorites'):
             if item['size'] > 2 * profiles.MAX_TOTAL:
                 raise ValueError('Слишком большой файл настроек в копии')
             plan['profiles'] += kind == 'profile'
             plan['selection'] |= kind == 'selection'
             plan['bytes'] += item['size'] * 2
+    if path is not None:
+        backup_merge.prepare(sys.modules[__name__], path, manifest, plan, merged)
     return plan
 
 
@@ -607,14 +695,74 @@ def prepare_restore(name):
         return
     try:
         status['restore'] = {'phase': 'checking', 'name': name}
-        manifest = verify_archive(backup_path(name))
+        path = backup_path(name)
+        manifest = verify_archive(path)
         with lock:
-            plan = restore_plan(manifest)
+            plan = restore_plan(manifest, path)
         status['restore'] = {'phase': 'ready', 'name': name, **plan}
     except Exception as exc:
         status['restore'] = {'phase': 'error', 'error': str(exc)}
     finally:
         backup_lock.release()
+
+
+def _apply_local_restore(manifest, merged, staging, history, journal):
+    """Keep local ROMs, playlists and metadata consistent if a write fails."""
+    applied = []
+    try:
+        for member, info in manifest['files'].items():
+            kind, rel = restore_member(member)
+            if kind not in ('library', 'profile', 'selection', 'cards', 'favorites'):
+                continue
+            if member in merged and merged[member] is None:
+                continue
+            dest = safe_path(ROOT if kind == 'library' else STATE, rel)
+            if kind == 'library' and member not in merged and dest.exists() and digest(dest) == info['sha256']:
+                continue
+            old = None
+            if dest.exists():
+                old = safe_path(history, member)
+                old.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(dest, old)
+            dest.parent.mkdir(mode=0o700 if kind == 'profile' else 0o755, parents=True, exist_ok=True)
+            temp = dest.with_name('.restore-' + uuid.uuid4().hex)
+            try:
+                if kind == 'profile':
+                    with temp.open('xb') as output, (staging / kind / rel).open('rb') as source:
+                        os.chmod(temp, 0o600)
+                        shutil.copyfileobj(source, output)
+                else:
+                    shutil.copyfile(staging / kind / rel, temp)
+                os.replace(temp, dest)
+                applied.append((dest, old))
+            finally:
+                temp.unlink(missing_ok=True)
+            journal['changed'].append(rel if kind == 'library' else member)
+            atomic_json(history / 'restore.json', journal)
+            status['restore']['done'] = len(journal['changed'])
+    except Exception as exc:
+        # Roll back the NAS write phase only. A later interrupted device transfer
+        # keeps its own recovery history and does not undo a successful NAS restore.
+        failed = []
+        for dest, old in reversed(applied):
+            try:
+                if old is None:
+                    dest.unlink(missing_ok=True)
+                else:
+                    temp = dest.with_name('.rollback-' + uuid.uuid4().hex)
+                    try:
+                        shutil.copy2(old, temp)
+                        os.replace(temp, dest)
+                    finally:
+                        temp.unlink(missing_ok=True)
+            except OSError:
+                failed.append(str(dest))
+        journal.update(rolled_back=not failed, rollback_errors=failed, error=str(exc))
+        with contextlib.suppress(OSError):
+            atomic_json(history / 'restore.json', journal)
+        if failed:
+            raise RuntimeError(f'Требуется ручной откат из {history}: {exc}') from exc
+        raise
 
 
 def restore_backup(name, restore_saves=False):
@@ -626,8 +774,9 @@ def restore_backup(name, restore_saves=False):
         status['restore'] = {'phase': 'verifying', 'name': name}
         path = backup_path(name)
         manifest = verify_archive(path)
-        with sync_lock, lock:
-            plan = restore_plan(manifest)
+        with sync_lock, lock, theme_catalog._stars:
+            merged = {}
+            plan = restore_plan(manifest, path, merged)
             if shutil.disk_usage(ROOT).free < plan['bytes'] + 100 * 1024**2 or shutil.disk_usage(STATE).free < plan['bytes'] + 100 * 1024**2:
                 raise ValueError('Недостаточно места для восстановления и сохранения текущих версий')
             staging.mkdir(mode=0o700)
@@ -635,58 +784,28 @@ def restore_backup(name, restore_saves=False):
             with tarfile.open(path) as archive:
                 for member in archive:
                     kind, rel = restore_member(member.name)
-                    if kind not in ('library', 'apple-tv', 'profile', 'selection'):
+                    if kind not in ('library', 'apple-tv', 'profile', 'selection', 'cards', 'favorites'):
+                        continue
+                    if member.name in merged and merged[member.name] is None:
                         continue
                     target = safe_path(staging, kind + '/' + rel)
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    with archive.extractfile(member) as source, target.open('xb') as output:
-                        shutil.copyfileobj(source, output)
+                    if member.name in merged:
+                        with target.open('xb') as output:
+                            output.write(merged[member.name])
+                    else:
+                        with archive.extractfile(member) as source, target.open('xb') as output:
+                            shutil.copyfileobj(source, output)
                     if kind == 'profile':
                         profiles.validate(read_json(target, {}), target.stem)
-                    if kind == 'selection':
-                        selection = read_json(target, {})
-                        if not isinstance(selection, dict) or any(not isinstance(v, bool) for v in selection.values()):
-                            raise ValueError('Некорректный выбор игр')
-                        for selected_path in selection:
-                            safe_path(ROOT, selected_path)
             if restore_saves and plan['saves']:
                 status['restore']['phase'] = 'capturing-current'
                 capture_apple_tv()  # Required rollback copy: failure aborts before any changes.
             history.mkdir(mode=0o700, parents=True)
             journal = {'archive': name, 'started': now(), 'changed': [], 'apple_tv': [], 'rollback': str(history)}
             atomic_json(history / 'restore.json', journal)
-            status['restore'].update(phase='restoring', total=plan['add'] + plan['replace'] + plan['profiles'] + int(plan['selection']), done=0)
-            for member, info in manifest['files'].items():
-                kind, rel = restore_member(member)
-                if kind not in ('library', 'profile', 'selection'):
-                    continue
-                dest = safe_path(ROOT if kind == 'library' else STATE, rel)
-                if kind == 'library' and dest.exists() and digest(dest) == info['sha256']:
-                    continue
-                if dest.exists():
-                    old = safe_path(history, member)
-                    old.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(dest, old)
-                dest.parent.mkdir(mode=0o700 if kind == 'profile' else 0o755, parents=True, exist_ok=True)
-                temp = dest.with_name('.restore-' + uuid.uuid4().hex)
-                try:
-                    if kind == 'selection':
-                        # Keep selections for titles added after this backup.
-                        current_selection = read_json(dest, {})
-                        current_selection.update(selection)
-                        temp.write_text(json.dumps(current_selection), 'utf-8')
-                    elif kind == 'profile':
-                        with temp.open('xb') as output, (staging / kind / rel).open('rb') as source:
-                            os.chmod(temp, 0o600)
-                            shutil.copyfileobj(source, output)
-                    else:
-                        shutil.copyfile(staging / kind / rel, temp)
-                    os.replace(temp, dest)
-                finally:
-                    temp.unlink(missing_ok=True)
-                journal['changed'].append(rel if kind == 'library' else member)
-                atomic_json(history / 'restore.json', journal)
-                status['restore']['done'] = len(journal['changed'])
+            status['restore'].update(phase='restoring', total=plan['add'] + plan['replace'] + plan['profiles'] + plan['state_changes'], done=0)
+            _apply_local_restore(manifest, merged, staging, history, journal)
             capture_dir = staging / 'apple-tv'
             if capture_dir.exists():
                 restored_capture = STATE / 'captures' / ('restored-' + uuid.uuid4().hex)
@@ -724,7 +843,8 @@ def restore_backup(name, restore_saves=False):
             journal['finished'] = now()
             atomic_json(history / 'restore.json', journal)
             status['restore'] = {'phase': 'complete', 'name': name, 'restored': len(journal['changed']), 'saves_restored': len(journal['apple_tv']), 'saved_capture': plan['saves'], 'rollback': str(history), 'finished': now()}
-            status['restore'].update(profiles=plan['profiles'], settings=plan['settings'])
+            status['restore'].update({key: plan[key] for key in
+                                      ('profiles', 'settings', 'games_preserved', 'metadata_count', 'favorites_count')})
             atomic_json(STATE / 'last-restore.json', status['restore'])
         event(f'Восстановление завершено: {len(journal["changed"])} файлов NAS, {len(journal["apple_tv"])} файлов Apple TV')
         wake.set()
@@ -795,6 +915,7 @@ def make_backup(destination, capture=True):
 def progress_snapshot():
     tracker = recovery
     result = {key: status[key] for key in ('phase', 'online', 'error', 'checked')}
+    result['verification'] = status.get('verification')
     result['progress'] = tracker.snapshot(result['phase']) if tracker else None
     return result
 
@@ -808,6 +929,10 @@ def state_snapshot():
     snap.update(csrf=csrf, target=TARGET, interval=INTERVAL, systems=list(SYSTEMS), games=catalog(), total_bytes=sum(files.values()), total_files=len(files), destinations=backup_destinations(), backups=read_json(STATE / 'backups.json', []), capture=read_json(STATE / 'capture-latest.json', None))
     snap['platforms'] = {key: db for key, (db, *_) in SYSTEMS.items()}
     snap['inventory'] = [{'path': p, 'size': size, **snap['files'].get(p, {'state': 'unknown'})} for p, size in files.items()]
+    # Missing tracks do not appear in the on-disk inventory. Show a diagnostic
+    # row without counting them as files actually stored on the NAS.
+    missing = {p for game in snap['games'] if game['selected'] for p in game['missing_files']}
+    snap['inventory'].extend({'path': p, 'size': None, 'state': 'blocked'} for p in sorted(missing - files.keys()))
     snap['bios'] = [{'path': p, 'size': size, 'md5': digest(ROOT / p, 'md5'), 'known_good': digest(ROOT / p, 'md5') == BIOS_MD5.get(Path(p).name.lower()) if Path(p).name.lower() in BIOS_MD5 else None} for p, size in files.items() if p.startswith('system/')]
     snap['metadata_queue'] = metadata_manager.queue.qsize() if metadata_manager else 0
     snap['metadata_current'] = metadata_manager.running if metadata_manager else None
@@ -824,6 +949,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_bytes(self, code, content, content_type='application/json; charset=utf-8', extra=None):
         self.send_response(code)
+        if self.close_connection:
+            self.send_header('Connection', 'close')
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(content)))
         self.send_header('Cache-Control', 'no-store')
@@ -856,7 +983,7 @@ class Handler(BaseHTTPRequestHandler):
             elif parsed.path == '/api/progress':
                 self.json(progress_snapshot())
             elif parsed.path == '/health':
-                self.json({'ok': True, 'version': '1.9.0'})
+                self.json({'ok': True, 'version': VERSION})
             elif parsed.path == '/api/themes':
                 self.json(theme_catalog.public(sys.modules[__name__]))
             elif parsed.path.startswith('/theme-preview/'):
@@ -871,7 +998,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not rel.startswith('thumbnails/') or not rel.endswith('.png'):
                     raise ValueError('Недопустимый путь')
                 self.send_file(safe_path(ROOT, rel))
-            elif parsed.path in ('/', '/app.js', '/library.js', '/style.css', '/platforms.css', '/profiles.js', '/profiles.css', '/gallery.js', '/gallery.css'):
+            elif parsed.path in ('/', '/app.js', '/library.js', '/verification.js', '/style.css', '/platforms.css', '/profiles.js', '/profiles.css', '/gallery.js', '/gallery.css'):
                 p = APP / ('index.html' if parsed.path == '/' else parsed.path[1:])
                 self.send_bytes(200, p.read_bytes(), mimetypes.guess_type(p.name)[0] + '; charset=utf-8')
             else:
@@ -912,6 +1039,13 @@ class Handler(BaseHTTPRequestHandler):
             elif parsed.path == '/api/sync':
                 wake.set()
                 self.json({'ok': True})
+            elif parsed.path == '/api/verify':
+                start_verification(body.get('path', ''))
+                self.json({'ok': True}, 202)
+            elif parsed.path == '/api/playlists/preview':
+                self.json(playlist_conflicts.preview(sys.modules[__name__], body.get('path')))
+            elif parsed.path == '/api/playlists/resolve':
+                self.json(playlist_conflicts.resolve(sys.modules[__name__], body.get('path'), body.get('token')))
             elif parsed.path == '/api/selection':
                 set_selection(body.get('paths'), body.get('selected'))
                 self.json({'ok': True})
@@ -976,7 +1110,8 @@ class Handler(BaseHTTPRequestHandler):
                     remaining -= len(chunk)
             status['restore']['phase'] = 'checking'
             manifest = verify_archive(temp)
-            plan = restore_plan(manifest)
+            with lock:
+                plan = restore_plan(manifest, temp)
             record = {'name': name, 'destination': 'download', 'created': manifest['created'], 'size': length, 'verified': True, 'capture': manifest.get('capture'), 'note': 'Загружено из внешней резервной копии', 'sha256': digest(temp)}
             record.update(profiles=plan['profiles'], settings=plan['settings'])
             os.replace(temp, base / name)
