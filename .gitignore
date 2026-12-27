@@ -39,3 +39,10 @@ metadata-cache/
 *.cache
 *.partial
 *.log
+!web-art/media.zip
+!web-art/layers.zip
+!web-art/scenes.zip
+!docs/screenshots/home-en.jpg
+!docs/screenshots/home-ru.jpg
+!docs/screenshots/settings-en.jpg
+!docs/screenshots/settings-ru.jpg

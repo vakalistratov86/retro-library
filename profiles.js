@@ -1,6 +1,17 @@
 'use strict';
 const profileUI=(()=>{
 const esc=escapeHTML;
+const t=(key,values)=>window.RL.t(key,values);
+const msg=value=>window.RL.msg(value??'');
+const profileName=p=>msg(p.name);
+let redrawModal;
+function profileDescription(p){
+ return p.desc?msg(p.desc):t('Сохранено с Apple TV · {date}',{date:date(p.created)});
+}
+function settingName(key){
+ const hidden=key.match(/^Другие параметры \((\d+)\)$/);
+ return hidden?t('Другие параметры ({count})',{count:hidden[1]}):t(labels[key]||key);
+}
 const icons={
  sliders:'M3 6h5m5 0h8M3 12h10m5 0h3M3 18h3m5 0h10 M8 4h5v4H8z M13 10h5v4h-5z M6 16h5v4H6z',
  download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
@@ -16,7 +27,7 @@ const icons={
 };
 const svg=n=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[n]+'"/></svg>';
 document.querySelectorAll('[data-icon]').forEach(i=>i.innerHTML=svg(i.dataset.icon));
-let data={profiles:[]}, selected, mode='diff', busy=false, fresh=false, problem='';
+let data={profiles:[]}, selected, mode='diff', busy=false, fresh=false, problem='', lastOnline;
 
 function showTheme(){
  themeGallery.status(data,fresh,busy);
@@ -25,20 +36,26 @@ function changeTheme(row){
  const theme=row.id,revision=data.revision;
  const restore=theme==='original',repair=theme===data.theme;
  const offline=!fresh||!state?.online;
- const name='«'+row.name+'»';
- const title=offline?'Установить '+name+' при подключении?':restore?'Вернуть исходную тему?':repair?'Проверить '+name+'?':'Применить '+name+'?';
- const detail=restore?'Вернём оформление из снимка перед установкой. Остальные настройки останутся прежними.':
- 'Установим '+esc(name)+' и миниатюры выбранных игр. '+
- (row.cards?'Оформление карточек задано темой. ':'В этом каталоге нет данных карточек. Для новых миниатюр доступны только плоские шаблоны. ')+
- (row.wallpapers?'Фоны установятся вместе с темой. XMB будет менять их при переключении плейлистов.':'Расположение элементов задаёт XMB.');
- const note=offline?'Установка запустится один раз при подключении RetroArch. Если оформление изменится, передача остановится. Результат появится в журнале.':'Закройте игру и оставьте RetroArch открытым до завершения проверки.';
- modal(title,'<p>'+detail+'</p><p class="note">Перед изменением настроек сохраним снимок на NAS. Игры, сохранения и исходные обложки останутся на месте.</p><p>'+note+' После передачи полностью закройте и снова откройте RetroArch. Если оформление сбрасывается, отключите сохранение конфигурации при выходе перед повторной передачей.</p>',
- offline?'Поставить в очередь':restore?'Вернуть исходную':repair?'Проверить файлы':'Применить тему', async()=>{
-  $('ok').textContent='Проверяем файлы…';
+ redrawModal=()=>changeTheme(row);
+ const name=msg(row.name);
+ const title=offline?t('Установить «{name}» при подключении?',{name}):restore?t('Вернуть исходную тему?'):
+   repair?t('Проверить «{name}»?',{name}):t('Применить «{name}»?',{name});
+ const detail=restore?t('Вернём оформление из снимка перед установкой. Остальные настройки останутся прежними.'):
+  t('Установим «{name}» и миниатюры выбранных игр.',{name})+' '+
+  (row.cards?t('Оформление карточек задано темой.'):t('В этом каталоге нет данных карточек. Для новых миниатюр доступны только плоские шаблоны.'))+' '+
+ (row.wallpapers?t('Фоны установятся вместе с темой. XMB будет менять их при переключении плейлистов.'):t('Расположение элементов задаёт XMB.'));
+ const note=offline?t('Установка запустится один раз при подключении RetroArch. Если оформление изменится, передача остановится. Результат появится в журнале.'):t('Закройте игру и оставьте RetroArch открытым до завершения проверки.');
+ modal(title,'<p>'+esc(detail)+'</p><p class="note">'+esc(t('Перед изменением настроек сохраним снимок на NAS. Игры, сохранения и исходные обложки останутся на месте.'))+
+  '</p><p>'+esc(note)+' '+esc(t('После передачи полностью закройте и снова откройте RetroArch. Если оформление сбрасывается, отключите сохранение конфигурации при выходе перед повторной передачей.'))+'</p>',
+ offline?t('Поставить в очередь'):restore?t('Вернуть исходную'):repair?t('Проверить файлы'):t('Применить тему'), async()=>{
+  $('ok').textContent=t('Проверяем файлы…');
   const ok=await request(offline?'theme-queue':'theme',{theme,revision,version:row.version});
-  if(ok)toast(offline?name+' ожидает подключения.':'Тема '+name+'. '+(data.verifiedAssets?'Проверено файлов: '+data.verifiedAssets+'. ':'')+'Перезапустите RetroArch. Просмотр кадров — Start, затем поиск (X).');
+  if(ok)toast(offline?t('«{name}» ожидает подключения.',{name}):[
+    t('Тема «{name}».',{name}),data.verifiedAssets?t('Проверено файлов: {count}.',{count:data.verifiedAssets}):'',
+    t('Перезапустите RetroArch. Просмотр кадров — Start, затем поиск (X).')].filter(Boolean).join(' '));
   else{
-   $('ok').textContent='Закрыть и обновить';
+   redrawModal=null;
+   $('ok').textContent=t('Закрыть и обновить');
    $('form').onsubmit=e=>{e.preventDefault();$('modal').close();open()};
   }
   return ok;
@@ -61,12 +78,12 @@ const labels={
  dosbox_pure_force60fps:'Частота вывода',dosbox_pure_cycles:'Циклы CPU',dosbox_pure_cpu_core:'Ядро CPU',dosbox_pure_audiorate:'Частота звука'
 };
 function format(key,v){
- if(v==null)return 'По умолчанию';
- if(key==='dosbox_pure_force60fps')return v==='true'?'60 кадров/с':v==='false'?'Авто':v;
- if(['audio_latency','video_frame_delay'].includes(key))return v+' мс';
- if(['dosbox_pure_audiorate','audio_out_rate'].includes(key))return v+' Гц';
+ if(v==null)return t('По умолчанию');
+ if(key==='dosbox_pure_force60fps')return v==='true'?t('60 кадров/с'):v==='false'?t('Авто'):v;
+ if(['audio_latency','video_frame_delay'].includes(key))return t('{number} мс',{number:v});
+ if(['dosbox_pure_audiorate','audio_out_rate'].includes(key))return t('{number} Гц',{number:v});
  const text={true:'Вкл.',false:'Выкл.',disabled:'Выкл.',enabled:'Вкл.',auto:'Авто',mono:'Моно',stereo:'Стерео',sinc:'Sinc'};
- return Object.hasOwn(text,v)?text[v]:v;
+ return Object.hasOwn(text,v)?t(text[v]):t(String(v));
 }
 const current=()=>data.profiles.find(p=>p.id===data.active);
 const previous=()=>data.profiles.find(p=>p.id===data.undo);
@@ -74,36 +91,43 @@ function render(){
  showTheme();
  const profiles=data.profiles;
  $('profile-alert').hidden=!problem;
- $('profile-alert').textContent=problem;
- $('active').textContent=current()?.name||(data.checked?'Свои настройки':'Не определён');
+ $('profile-alert').textContent=msg(problem);
+ $('active').textContent=current()?profileName(current()):(data.checked?t('Свои настройки'):t('Не определён'));
  $('time').textContent=date(data.checked);
- $('connection').textContent=busy?'Обмен данными…':fresh?'RetroArch доступен':'Нет свежих данных';
+ $('connection').textContent=busy?t('Обмен данными…'):fresh?t('RetroArch доступен'):t('Нет свежих данных');
  $('connection').classList.toggle('offline',!fresh);
  $('count').textContent=profiles.length;
  $('list').innerHTML=profiles.map(p=>{
   const icon=p.kind==='preset'?'game':p.kind==='rollback'?'history':'sliders';
-  const sub=p.kind==='preset'?(p.system==='all'?'5 систем · 60 Гц':({NES:'Nestopia',SNES:'Snes9x','Mega Drive':'Genesis Plus GX',PlayStation:'PCSX-ReARMed',DOS:'DOSBox Pure'})[p.system]):date(p.created);
-  return '<button class="choice" data-id="'+p.id+'" aria-pressed="'+(p===selected)+'"><i class="tile">'+svg(icon)+'</i><div><strong>'+esc(p.name)+'</strong><small>'+esc(sub)+'</small></div>'+(current()===p?'<span class="pill">'+(fresh?'На Apple TV':'Совпадал')+'</span>':'<i class="chev">'+svg('chev')+'</i>')+'</button>';
- }).join('')||'<p class="muted">Сохраните первый профиль с Apple TV.</p>';
+  const sub=p.kind==='preset'?(p.system==='all'?t('5 систем · 60 Гц'):({NES:'Nestopia',SNES:'Snes9x','Mega Drive':'Genesis Plus GX',PlayStation:'PCSX-ReARMed',DOS:'DOSBox Pure'})[p.system]):date(p.created);
+  return '<button class="choice" data-id="'+esc(p.id)+'" aria-pressed="'+(p===selected)+'"><i class="tile">'+svg(icon)+'</i><div><strong>'+esc(profileName(p))+'</strong><small>'+esc(sub)+'</small></div>'+(current()===p?'<span class="pill">'+(fresh?t('На Apple TV'):t('Совпадал'))+'</span>':'<i class="chev">'+svg('chev')+'</i>')+'</button>';
+ }).join('')||'<p class="muted">'+esc(t('Сохраните первый профиль с Apple TV.'))+'</p>';
  document.querySelectorAll('#list .choice').forEach(b=>b.onclick=()=>{selected=profiles.find(p=>p.id===b.dataset.id);mode='diff';render()});
  for(const id of ['refresh','save','remove','edit'])$(id).disabled=busy;
  $('profile-detail').hidden=!selected;
  if(!selected)return;
  const diff=selected.changes;
- $('title').textContent=selected.name;
- $('description').textContent=selected.desc||'Сохранено с Apple TV · '+date(selected.created);
+ const cover=document.querySelector('#profile-detail .intro');
+ const system=selected.system&&selected.system!=='all'?selected.system:'menu';
+ const pack=state?.web_art_version||'';
+ if(cover.dataset.system!==system+'|'+pack){
+  cover.dataset.system=system+'|'+pack;
+  cover.style.backgroundImage='linear-gradient(90deg, #191c22fa 25%, #191c22ac 75%, #191c22b3),url("'+window.rlBackdrop({system})+'")';
+ }
+ $('title').textContent=profileName(selected);
+ $('description').textContent=profileDescription(selected);
  $('remove').hidden=current()===selected||data.themeBase===selected.id;
  $('total').textContent=diff?.length??'—';
  $('size').textContent=selected.files.length;
  $('diff').setAttribute('aria-pressed',mode==='diff');
  $('contents').setAttribute('aria-pressed',mode==='contents');
  $('details').innerHTML=mode==='contents'?selected.files.map(path=>'<div class="file"><i>'+svg('file')+'</i>'+esc(path)+'</div>').join(''):
- !diff?'<div class="empty-state">Откройте RetroArch и нажмите «Обновить».</div>':
- !diff.length?'<div class="empty-state">Настройки совпадают с '+(fresh?'Apple TV':'последней проверкой')+'</div>':
- '<table><thead><tr><th>Параметр</th><th>'+(fresh?'На Apple TV':'При проверке')+'</th><th></th><th>В профиле</th></tr></thead><tbody>'+
- diff.map(r=>'<tr><td><strong>'+esc(labels[r.key]||r.key)+'</strong><small>'+esc(r.path.replace(/^config\//,''))+'</small></td><td>'+esc(format(r.key,r.old))+'</td><td class="arrow">'+svg('arrow')+'</td><td>'+esc(format(r.key,r.new))+'</td></tr>').join('')+'</tbody></table>';
+ !diff?'<div class="empty-state">'+esc(t('Откройте RetroArch и нажмите «Обновить».'))+'</div>':
+ !diff.length?'<div class="empty-state">'+esc(fresh?t('Настройки совпадают с Apple TV'):t('Настройки совпадают с последней проверкой'))+'</div>':
+ '<table><thead><tr><th>'+esc(t('Параметр'))+'</th><th>'+esc(fresh?t('На Apple TV'):t('При проверке'))+'</th><th></th><th>'+esc(t('В профиле'))+'</th></tr></thead><tbody>'+
+ diff.map(r=>'<tr><td><strong>'+esc(settingName(r.key))+'</strong><small>'+esc(r.path.replace(/^config\//,''))+'</small></td><td>'+esc(format(r.key,r.old))+'</td><td class="arrow">'+svg('arrow')+'</td><td>'+esc(format(r.key,r.new))+'</td></tr>').join('')+'</tbody></table>';
  $('details').scrollTop=0;
- $('safe').textContent=!fresh?'Обновите сравнение перед отправкой.':diff?.length?'Перед заменой сохраним текущие настройки на NAS для отката.':'Настройки на устройстве актуальны.';
+ $('safe').textContent=!fresh?t('Обновите сравнение перед отправкой.'):diff?.length?t('Перед заменой сохраним текущие настройки на NAS для отката.'):t('Настройки на устройстве актуальны.');
  $('send').disabled=!diff?.length||!fresh||busy;
  $('undo').hidden=!!diff?.length||!previous()?.changes?.length;
  $('undo').disabled=busy||!fresh;
@@ -122,7 +146,7 @@ async function request(op,body={}){
   return true;
  }catch(e){
   if(['refresh','send','save','theme'].includes(op))fresh=false;
-  problem=e.message||'Не удалось получить настройки';
+  problem=e.message||t('Не удалось получить настройки');
   if(op==='send'||op==='theme'){
    try{data=await post('/api/profiles/list');selected=data.profiles.find(p=>p.id===body.id)||data.profiles[0]}catch{}
   }
@@ -131,6 +155,7 @@ async function request(op,body={}){
 }
 async function open(){
  if(busy)return;
+ lastOnline=state?.online;
  themeGallery.load();
  fresh=false;
  if(await request('list')&&state.online)await request('refresh');
@@ -146,17 +171,20 @@ function modal(title,body,ok,callback,danger=false){
   $('modal-error').textContent='';
   try{
    if(await callback())$('modal').close();
-   else $('modal-error').textContent=problem;
+   else $('modal-error').textContent=msg(problem);
   }finally{$('ok').disabled=$('cancel').disabled=false}
  };
  $('modal-error').textContent='';
- $('modal').showModal()
+ if(!$('modal').open)$('modal').showModal();
 }
 function editor(save){
- modal(save?'Сохранить с Apple TV':'Изменить профиль',
- (save?'<p>Сохраним общие настройки RetroArch, параметры ядер, игр и раскладки управления в отдельный профиль на NAS. Игры и сохранения в него не входят.</p><p class="note">Закройте игру. Сохраните изменения в RetroArch и оставьте приложение открытым.</p>':'')+
- '<label>Название профиля<input id="name" required maxlength="70" placeholder="Например, Для гостиной"></label><label>Описание<textarea id="desc" maxlength="320" rows="3" placeholder="Что важно запомнить об этих настройках"></textarea></label>',
- save?'Сохранить на NAS':'Сохранить',async()=>{
+ redrawModal=()=>editor(save);
+ modal(save?t('Сохранить с Apple TV'):t('Изменить профиль'),
+ (save?'<p>'+esc(t('Сохраним общие настройки RetroArch, параметры ядер, игр и раскладки управления в отдельный профиль на NAS. Игры и сохранения в него не входят.'))+
+  '</p><p class="note">'+esc(t('Закройте игру. Сохраните изменения в RetroArch и оставьте приложение открытым.'))+'</p>':'')+
+ '<label>'+esc(t('Название профиля'))+'<input id="name" required maxlength="70" placeholder="'+esc(t('Например, Для гостиной'))+'"></label>'+
+ '<label>'+esc(t('Описание'))+'<textarea id="desc" maxlength="320" rows="3" placeholder="'+esc(t('Что важно запомнить об этих настройках'))+'"></textarea></label>',
+ save?t('Сохранить на NAS'):t('Сохранить'),async()=>{
   if(!await request(save?'save':'edit',{id:save?null:selected.id,name:$('name').value,desc:$('desc').value}))return false;
   toast('Профиль сохранён');return true
  });
@@ -167,12 +195,13 @@ function send(){
  const p=selected,revision=data.revision;
  const changes=p.changes||[];
  if(!fresh||!changes.length)return;
+ redrawModal=send;
  const paths=[...new Set(changes.map(r=>r.path))];
- modal('Отправить на Apple TV?', '<p>Применить профиль <b>«'+esc(p.name)+'»</b>? Изменится файлов — '+paths.length+'.</p>'+
- '<div class="paths">'+paths.map(path=>'<div>'+esc(path)+(changes.some(r=>r.path===path&&r.new==='Убрать')?' · убрать':'')+'</div>').join('')+'</div>'+
- '<p class="note">Перед заменой сохраним копию для отката. Игры и сохранения останутся на месте.</p>'+
- '<p>Сначала закройте игру и оставьте RetroArch открытым. После отправки перезапустите RetroArch.</p>',
- 'Отправить на Apple TV',async()=>{
+ modal(t('Отправить на Apple TV?'),'<p>'+esc(t('Применить профиль «{name}»? Изменится файлов — {count}.',{name:profileName(p),count:paths.length}))+'</p>'+
+ '<div class="paths">'+paths.map(path=>'<div>'+esc(path)+(changes.some(r=>r.path===path&&r.new==='Убрать')?' · '+esc(t('убрать')):'')+'</div>').join('')+'</div>'+
+ '<p class="note">'+esc(t('Перед заменой сохраним копию для отката. Игры и сохранения останутся на месте.'))+'</p>'+
+ '<p>'+esc(t('Сначала закройте игру и оставьте RetroArch открытым. После отправки перезапустите RetroArch.'))+'</p>',
+ t('Отправить на Apple TV'),async()=>{
   if(!await request('send',{id:p.id,revision,version:p.version}))return false;
   toast('Файлы проверены. Перезапустите RetroArch на Apple TV.');return true
  })
@@ -180,13 +209,36 @@ function send(){
 $('save').onclick=()=>editor(true);$('edit').onclick=()=>editor(false);
 $('send').onclick=send;
 $('undo').onclick=()=>{selected=previous();mode='diff';render();send()};
-$('remove').onclick=()=>modal('Удалить профиль с NAS?','<p>Профиль «'+esc(selected.name)+'» будет удалён с NAS. Настройки на Apple TV сохранятся.</p>','Удалить',async()=>{
+$('remove').onclick=function remove(){
+ redrawModal=remove;
+ modal(t('Удалить профиль с NAS?'),'<p>'+esc(t('Профиль «{name}» будет удалён с NAS. Настройки на Apple TV сохранятся.',{name:profileName(selected)}))+'</p>',t('Удалить'),async()=>{
  if(!await request('delete',{id:selected.id}))return false;
  toast('Профиль удалён');return true
-},true);
+ },true);
+};
 $('refresh').onclick=()=>request('refresh');
 $('cancel').onclick=document.querySelector('#modal .close').onclick=()=>{if(!busy)$('modal').close()};
 $('modal').oncancel=e=>{if(busy)e.preventDefault()};
 $('diff').onclick=()=>{mode='diff';render()};$('contents').onclick=()=>{mode='contents';render()};
-return {open,checkQueue:queued=>{if(!busy&&data.themeQueued!==undefined&&queued!==data.themeQueued)open()}};
+function checkQueue(queued){
+ if(busy)return;
+ if((data.themeQueued!==undefined&&queued!==data.themeQueued)||(state.online&&!lastOnline)){
+  open();
+  return;
+ }
+ if(lastOnline&&!state.online){
+  fresh=false;
+  render();
+ }
+ lastOnline=state.online;
+}
+function languageChanged(){
+ if(data.profiles.length||data.checked||problem)render();
+ if(!$('modal').open||busy||!redrawModal)return;
+ const name=$('name')?.value,desc=$('desc')?.value,failed=$('modal-error').textContent;
+ redrawModal();
+ if(name!=null&&$('name')){$('name').value=name;$('desc').value=desc}
+ if(failed)$('modal-error').textContent=msg(problem);
+}
+return {open,checkQueue,languageChanged};
 })();

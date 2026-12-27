@@ -50,10 +50,18 @@ class Checks:
         previous = server.read_json(self.path, {})
         self.previous = previous.get('files', {}) if previous.get('target') == server.TARGET else {}
         self.records = {}
+        self.fresh = set()
 
     def record(self, rel, stamp, match):
         self.records[rel] = dict(local=stamp, match=match, time=time.time(), checked=self.server.now())
+        self.fresh.add(rel)
         return self.result(rel)
+
+    def confirm(self, rel, local, dav):
+        """Only reuse hashes read or published on this pass, never the disk cache."""
+        if rel in self.fresh and self.records[rel]['local'] == fingerprint(local):
+            return self.result(rel)
+        return self.compare(rel, local, dav, force=True)
 
     def result(self, rel):
         item = self.records[rel]

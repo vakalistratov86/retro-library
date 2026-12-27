@@ -114,7 +114,8 @@ def local_store(s):
     try:
         mode = marker.lstat().st_mode
     except FileNotFoundError:
-        return None if os.getenv('THEME_CATALOG_ONLINE', 'true').lower() == 'true' else store
+        online = os.getenv('THEME_CATALOG_ONLINE', 'true').lower() == 'true'
+        return None if online and s.read_json(s.STATE / 'preferences.json', {}).get('themes_online', True) else store
     if not stat.S_ISREG(mode):
         raise ValueError('Ожидается обычный файл theme-store/catalog.json')
     return store
@@ -127,8 +128,8 @@ def bounded_read(stream, limit):
     return data
 
 
-def read_local(store, relative, limit):
-    """Read one bounded, regular file from the local mirror, without following links."""
+def _local_file(store, relative):
+    """Resolve a regular file in the local mirror without following links."""
     if not isinstance(relative, str):
         raise ValueError('Недопустимый путь к файлу темы')
     path = unlinked(store)
@@ -138,6 +139,11 @@ def read_local(store, relative, limit):
         path = unlinked(path / part)
     if not stat.S_ISREG(path.lstat().st_mode):
         raise ValueError('Ожидается обычный файл темы')
+    return path
+
+
+def read_local(store, relative, limit):
+    path = _local_file(store, relative)
     with path.open('rb') as stream:
         return bounded_read(stream, limit)
 
@@ -188,10 +194,37 @@ def favorite(s, body):
         return sorted(ids)
 
 
+def _has_preview(s, item, store):
+    """Check only the current digest. Catalog reads never download an image."""
+    digest = item['preview']
+    if not HASH.fullmatch(digest):
+        return False
+    try:
+        cache = unlinked(s.STATE / 'theme-assets')
+        path = unlinked(cache / (digest + '.png'))
+        if path.is_file() and path.stat().st_size <= 2 * 1024**2 and s.digest(path) == digest:
+            return True
+        if store:
+            source = _local_file(store, f"catalog/{item['id']}/preview-{digest}.png")
+            return source.stat().st_size <= 2 * 1024**2 and s.digest(source) == digest
+    except (OSError, ValueError):
+        pass  # Missing or unreadable artwork must not hide a theme.
+    return False
+
+
 def public(s):
+    updating = _update.locked()
     catalog = cached(s)
-    return dict(catalog, themes=[dict(item, version=profiles.version(item)) for item in catalog['themes']],
-                favorites=sorted(set(favorites(s)) & {t['id'] for t in catalog['themes']}), updating=_update.locked())
+    try:
+        store = local_store(s)
+        online = store is None and not catalog.get('error')
+    except (OSError, ValueError):
+        store, online = None, False
+    # Availability is transient UI state. Do not include it in pinned versions.
+    rows = [dict(item, version=profiles.version(item), preview_available=online or _has_preview(s, item, store))
+            for item in catalog['themes']]
+    return dict(catalog, themes=rows, updating=updating or _update.locked(),
+                favorites=sorted(set(favorites(s)) & {t['id'] for t in catalog['themes']}))
 
 
 def refresh(s):
