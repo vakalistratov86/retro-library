@@ -287,6 +287,113 @@ class ProgressTests(unittest.TestCase):
         self.assertNotIn(self.ram, self.tv)
         self.assertEqual(self.slots()[self.ram]['status'], 'blocked')
 
+    def test_device_reset_after_directory_move_requires_explicit_slot_choice(self):
+        other = self.ram.replace('saves/', 'saves/Nestopia/')
+        self.tv[self.ram] = b'first'
+        self.sync()
+        self.tv[self.ram] = b'second'
+        self.sync()
+        del self.tv[self.ram]
+        self.tv[other] = b'third'
+        self.sync()
+        self.tv.clear()
+        self.sync()
+        self.sync()
+        self.assertNotIn(self.ram, self.tv)
+        self.assertNotIn(other, self.tv)
+        rows = self.slots()
+        for path in (self.ram, other):
+            self.assertTrue(rows[path]['missing_after_conflict'])
+            self.assertIsNone(rows[path]['remote'])
+        self.assertEqual(self.value(self.ram), b'second')
+        self.assertEqual(save_sync.checked(s, rows[self.ram]['history'][0]).read_bytes(), b'first')
+        key = rows[other]['local']['sha256']
+        save_sync.resolve(s, dict(path=self.path, slot=other, local=key, remote=None,
+                                 version=key, selected=True), restore=True)
+        self.sync()
+        self.assertEqual(self.tv[other], b'third')
+        self.assertNotIn(self.ram, self.tv)
+        self.assertFalse(self.slots()[self.ram].get('missing_after_conflict'))
+
+    def test_cached_rom_replaced_same_size_cannot_supply_new_progress(self):
+        self.file(self.path, b'GOOD')
+        self.tv[self.ram] = b'first'
+        self.sync()
+        self.tv[self.path] = b'BAD!'
+        self.tv[self.ram] = b'other'
+        self.sync()
+        self.assertEqual(self.value(self.ram), b'first')
+        self.assertEqual(self.slots()[self.ram]['history'], [])
+        self.assertEqual(s.status['files'][self.path]['state'], 'conflict')
+        self.assertEqual([p.read_bytes() for p in (s.STATE / 'save-v2/objects').iterdir()], [b'first'])
+
+    def test_cached_rom_replaced_same_size_cannot_receive_missing_progress(self):
+        self.file(self.path, b'GOOD')
+        self.tv[self.ram] = b'first'
+        self.sync()
+        self.tv[self.path] = b'BAD!'
+        del self.tv[self.ram]
+        self.sync()
+        self.assertNotIn(self.ram, self.tv)
+        self.assertEqual(s.status['files'][self.path]['state'], 'conflict')
+        self.assertEqual(self.value(self.ram), b'first')
+        self.tv[self.path] = b'GOOD'
+        self.sync()
+        self.assertEqual(self.tv[self.ram], b'first')
+
+    def test_confirm_game_once_per_pass_only_when_saves_change(self):
+        self.tv.update({self.ram:b'RAM1', self.state:b'LEVEL 1'})
+        self.sync()
+        with patch.object(Device, 'remote_hash', wraps=Device().remote_hash) as read:
+            self.sync()
+            self.assertNotIn(self.path, [call.args[0] for call in read.call_args_list])
+            self.tv.update({self.ram:b'RAM2', self.state:b'LEVEL 2'})
+            self.sync()
+            self.assertEqual([call.args[0] for call in read.call_args_list].count(self.path), 1)
+        self.assertEqual(self.value(self.ram), b'RAM2')
+        self.assertEqual(self.value(self.state), b'LEVEL 2')
+
+    def test_move_seen_with_pull_disabled_still_blocks_stale_reupload(self):
+        self.tv[self.ram] = b'first'
+        self.sync()
+        library_v2.configure(s, {'pull_saves': False})
+        del self.tv[self.ram]
+        self.tv[self.ram.replace('saves/', 'saves/Nestopia/')] = b'other'
+        self.sync()
+        self.tv.clear()
+        self.sync()
+        self.assertNotIn(self.ram, self.tv)
+        self.assertTrue(self.slots()[self.ram]['missing_after_conflict'])
+
+    def test_cached_track_replacement_blocks_save_even_if_cue_matches(self):
+        base = 'downloads/Library/PlayStation/'
+        slot = 'saves/Album.srm'
+        self.file(base + 'Album.cue', b'FILE "Album.bin" BINARY')
+        self.file(base + 'Album.bin', b'GOOD')
+        s.add_playlist_entry('PlayStation', 'Album.cue')
+        self.tv[slot] = b'first'
+        self.sync()
+        self.tv[base + 'Album.bin'] = b'BAD!'
+        self.tv[slot] = b'other'
+        self.sync()
+        row = save_sync.describe(s, base + 'Album.cue')['slots'][0]
+        self.assertEqual(save_sync.checked(s, row['local']).read_bytes(), b'first')
+        self.assertEqual(s.status['files'][base + 'Album.bin']['state'], 'conflict')
+
+    def test_manual_backup_keeps_wrong_revision_out_of_verified_history(self):
+        self.file(self.path, b'GOOD')
+        self.tv[self.ram] = b'first'
+        self.sync()
+        self.tv[self.path] = b'BAD!'
+        self.tv[self.ram] = b'other'
+        s.make_backup('download', capture=True)
+        self.assertEqual(s.status['backup']['phase'], 'complete', s.status['backup'])
+        self.assertEqual(self.value(self.ram), b'first')
+        self.assertEqual(self.slots()[self.ram]['history'], [])
+        self.assertTrue(save_sync.describe(s, self.path)['warning'])
+        latest = s.read_json(s.STATE / 'capture-latest.json', {})
+        self.assertEqual((s.STATE / 'captures' / latest['directory'] / self.ram).read_bytes(), b'other')
+
     def test_new_path_cannot_inherit_an_old_save(self):
         self.tv[self.ram] = b'owned'
         self.sync()

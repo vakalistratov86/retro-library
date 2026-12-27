@@ -290,6 +290,69 @@ class ThemeTests(unittest.TestCase):
         s.atomic_json(s.STATE / 'theme-index-v2.json', index)
         self.assertNotIn('wallpapers', catalog.find(s, 'ocean'))
 
+    def test_clean_offline_catalog_has_no_image_requests_or_version_changes(self):
+        network = self.enterContext(patch.object(catalog, 'fetch', side_effect=AssertionError('network')))
+        expected = catalog.cached(s)['themes']
+        with patch.dict(catalog.os.environ, THEME_CATALOG_ONLINE='false'):
+            catalog.refresh(s)
+            rows = catalog.public(s)['themes']
+            self.assertEqual(len(rows), 6)
+            for item, original in zip(rows, expected):
+                self.assertFalse(item['preview_available'])
+                self.assertEqual(item['preview'], original['preview'])
+                self.assertEqual(item['version'], profiles.version(original))
+                self.assertEqual(catalog.find(s, item['id']), original)
+                catalog.validate_selection(original)
+        with patch.dict(catalog.os.environ, THEME_CATALOG_ONLINE='true'):
+            s.atomic_json(s.STATE / 'preferences.json', {'themes_online': False})
+            self.assertFalse(any(row['preview_available'] for row in catalog.public(s)['themes']))
+            s.atomic_json(s.STATE / 'preferences.json', {'themes_online': True})
+            self.assertTrue(all(row['preview_available'] for row in catalog.public(s)['themes']))
+        network.assert_not_called()
+        self.assertFalse(self.dav.writes)
+
+    def test_offline_preview_tracks_mirror_cache_and_digest_changes(self):
+        network = self.enterContext(patch.object(catalog, 'fetch', side_effect=AssertionError('network')))
+        store = s.STATE / 'theme-store'
+        raw = png()
+        key = hashlib.sha256(raw).hexdigest()
+        original = dict(catalog.BUILTIN[0], preview=key)
+        image = store / 'catalog' / original['id'] / f'preview-{key}.png'
+        image.parent.mkdir(parents=True)
+        marker = store / 'catalog.json'
+        s.atomic_json(marker, dict(schema=2, themes=[original]))
+        catalog.refresh(s)
+        def row():
+            return catalog.public(s)['themes'][0]
+        self.assertFalse(row()['preview_available'])
+        image.write_bytes(raw)
+        self.assertTrue(row()['preview_available'])
+        catalog.refresh(s)
+        image.unlink()
+        self.assertTrue(row()['preview_available'])
+        self.assertEqual(row()['version'], profiles.version(original))
+        revised = dict(original, preview=hashlib.sha256(png('red')).hexdigest())
+        s.atomic_json(marker, dict(schema=2, themes=[revised]))
+        catalog.refresh(s)
+        self.assertFalse(row()['preview_available'])
+        self.assertEqual(row()['version'], profiles.version(revised))
+        cache = s.STATE / 'theme-assets' / (revised['preview'] + '.png')
+        cache.write_bytes(b'wrong')
+        self.assertFalse(row()['preview_available'])
+        cache.write_bytes(png('red'))
+        self.assertTrue(row()['preview_available'])
+        self.assertEqual(row()['version'], profiles.version(revised))
+        network.assert_not_called()
+
+    def test_failed_catalog_fetch_without_local_previews(self):
+        with patch.dict(catalog.os.environ, THEME_CATALOG_ONLINE='true'), \
+                patch.object(catalog, 'fetch', side_effect=ConnectionError('offline')):
+            catalog.refresh(s)
+            data = catalog.public(s)
+            self.assertTrue(data['error'])
+            self.assertTrue(data['themes'])
+            self.assertFalse(any(row['preview_available'] for row in data['themes']))
+
     def test_catalog_allowlist(self):
         self.load_catalog()
         rows = catalog.cached(s)['themes']

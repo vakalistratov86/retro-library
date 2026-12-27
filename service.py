@@ -147,7 +147,7 @@ def disc_dependencies(rel):
     return game_files.dependencies(rel, lambda path: safe_path(ROOT, path))
 
 
-def catalog():
+def catalog(known_files=None):
     games = []
     build = os.getenv('RETROARCH_BUILD', 'unknown')
     selection = read_json(STATE / 'selection.json', {})
@@ -158,7 +158,13 @@ def catalog():
             rel = item['path'].split('RetroArch/', 1)[-1]
             artlabel = re.sub(r'[&*/:`<>?\\|]', '_', item['label'])
             cover = 'thumbnails/' + db + '/Named_Boxarts/' + artlabel + '.png'
-            dependencies, missing = game_files.requirements(rel, lambda path: safe_path(ROOT, path))
+            # The UI snapshot already validated each file in inventory(). Only
+            # compound records need to traverse descriptors or companion files.
+            if (known_files is not None and rel in known_files and not game_files.wolf_data(rel)
+                    and PurePosixPath(rel).suffix.lower() not in ('.cue', '.m3u')):
+                dependencies, missing = [], [] if known_files[rel] else [rel]
+            else:
+                dependencies, missing = game_files.requirements(rel, lambda path: safe_path(ROOT, path))
             games.append({'system': system, 'label': item['label'], 'path': rel,
                           'dependencies': dependencies, 'missing_files': missing,
                           'selected': selection.get(rel, True), 'metadata': metadata.get(rel, {}),
@@ -1010,7 +1016,7 @@ def state_snapshot():
     snap = json.loads(json.dumps(status))
     snap['themeQueued'] = bool(themes.pending(sys.modules[__name__]))
     files = inventory()
-    snap.update(csrf=csrf, target=TARGET, interval=INTERVAL, systems=list(SYSTEMS), games=catalog(), total_bytes=sum(files.values()), total_files=len(files), destinations=backup_destinations(), backups=read_json(STATE / 'backups.json', []), capture=read_json(STATE / 'capture-latest.json', None))
+    snap.update(csrf=csrf, target=TARGET, interval=INTERVAL, systems=list(SYSTEMS), games=catalog(files), total_bytes=sum(files.values()), total_files=len(files), destinations=backup_destinations(), backups=read_json(STATE / 'backups.json', []), capture=read_json(STATE / 'capture-latest.json', None))
     snap['platforms'] = {key: db for key, (db, *_) in SYSTEMS.items()}
     snap['inventory'] = [{'path': p, 'size': size, **snap['files'].get(p, {'state': 'unknown'})} for p, size in files.items()]
     # Missing tracks do not appear in the on-disk inventory. Show a diagnostic
@@ -1069,7 +1075,7 @@ class Handler(BaseHTTPRequestHandler):
             elif parsed.path == '/api/saves':
                 server = sys.modules[__name__]
                 path = parse_qs(parsed.query).get('path', [''])[0]
-                library_v2.game_by_path(server, path)
+                library_v2.playlist_entry(server, path)
                 self.json(save_sync.describe(server, path))
             elif parsed.path.startswith('/api/art/'):
                 data = library_v2.art(sys.modules[__name__], parsed.path[9:], parse_qs(parsed.query))

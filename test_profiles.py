@@ -194,7 +194,9 @@ class ProfileTests(unittest.TestCase):
             try:
                 for token, code in [('wrong', 403), (s.csrf, 200)]:
                     client = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=5)
-                    client.request('POST', '/api/profiles/list', body=b'{}', headers={'X-CSRF-Token': token})
+                    # This endpoint accepts an empty POST. A rejected request closes
+                    # immediately, so avoid racing a second TCP packet on Windows.
+                    client.request('POST', '/api/profiles/list', headers={'X-CSRF-Token': token})
                     response = client.getresponse()
                     payload = json.loads(response.read())
                     client.close()

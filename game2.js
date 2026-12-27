@@ -225,9 +225,9 @@ window.rlGame = (() => {
         `<span class="gd-inline ${s.status==='synced'?'gd-ok':s.status==='error'||s.status==='blocked'?'gd-warn':''}">
           ${icon(s.status==='synced'?'circle-check':s.status==='local'?'hard-drive':s.status==='remote'?'tv-minimal':'circle-alert',16)}${E(text)}</span>`;
       return `<tr><td><div class="gd-slot"><span class="gd-num">${icon('save',20)}</span>
-        <div><b>${E(slotTitle(s))}</b><small title="${E(s.path)}">${E(basename(s.path))}</small></div></div></td>
+        <div><b>${E(slotTitle(s))}</b><small>${E(s.path)}</small></div></div></td>
         <td>${version(s.local)}</td><td>${version(s.remote)}</td>
-        <td>${badge}</td><td>${round('versions','history',t('Версии · {file}',{file:basename(s.path)}),'data-n="'+n+'"')}</td></tr>
+        <td>${badge}</td><td>${round('versions','history',t('Версии · {file}',{file:s.path}),'data-n="'+n+'"')}</td></tr>
         ${s.message?`<tr><td colspan="5" class="gd-warn">${E(msg(s.message))}</td></tr>`:''}`;
     }).join('');
     return `<div class="gd-box gd-table gd-saves"><div class="gd-table-title"><h3>${icon(name)}${title}</h3>
@@ -286,7 +286,7 @@ window.rlGame = (() => {
     let list='';
     for (const s of slots) {
       const versions = s.history || [];
-      list += `<h3>${E(slotTitle(s))} · ${E(basename(s.path))}</h3>`;
+      list += `<h3>${E(slotTitle(s))} · ${E(s.path)}</h3>`;
       for(const [v,label] of [[s.local,'NAS'],[s.remote,'Apple TV']]) {
         if (v) list += `<div class="gd-rev">${icon(label==='NAS'?'hard-drive':'tv-minimal')}<b>${label}</b>${version(v)}<small>${tr('Последняя сверка')}</small></div>`;
       }

@@ -160,6 +160,7 @@ body[data-view="game"] #rl-nav {position:relative;z-index:5;background:linear-gr
 #game-view .gd-saves td:last-child {min-width:61px}
 #game-view .gd-saves table {min-width:681px}
 .gd-slot b,.gd-empty b {font-size:17px}
+#game-view .gd-slot small,#gd-dialog h3 {white-space:normal;overflow-wrap:anywhere}
 .gd-num {display:grid;place-items:center;flex-shrink:0;width:43px;height:48px;border-radius:12px;background:#ffbf5812;border:1px solid #ffbf581c}
 #game-view .gd-saves small {font-size:13px;margin-top:5px}
 #game-view .gd-saves .gd-btn {min-height:35px}

@@ -4,9 +4,10 @@ const themeGallery=(()=>{
  const msg=value=>window.RL.msg(value??'');
  const dialog=$('gallery'), zoom=$('zoom'), grid=$('g-grid'), limit=6;
  let rows=[], favorites=new Set(), choice, page=0, onlyStars=false, embedded=false;
- let device={}, fresh=false, busy=false, loading=false, choose, issue='', checked='';
+ let device={}, fresh=false, busy=false, loading=false, choose, issue='', checked='', refreshTimer;
  const lookup=id=>rows.find(t=>t.id===id);
- const preview=t=>t?.preview?'/theme-preview/'+encodeURIComponent(t.id)+'?v='+encodeURIComponent(t.preview):'';
+ const getCatalog=()=>fetch('/api/themes',{cache:'no-store'}).then(r=>r.json());
+ const preview=t=>t?.preview&&t.preview_available!==false?'/theme-preview/'+encodeURIComponent(t.id)+'?v='+encodeURIComponent(t.preview):'';
  const online=()=>fresh&&state?.online;
 
  // Only the last device report identifies the active theme. A selected
@@ -21,17 +22,29 @@ const themeGallery=(()=>{
  }
  async function cachedSummary(){
   const info=await post('/api/profiles/list');
-  if(!info.theme||info.theme==='original'||lookup(info.theme))return summary(info);
-  const data=await fetch('/api/themes').then(r=>r.json()).catch(()=>({}));
+  if(!info.theme||info.theme==='original')return summary(info);
+  const data=await getCatalog().catch(()=>({}));
   return summary(info,data.themes||[]);
  }
 
  function picture(img,item){
   const url=preview(item);
+  const fallback=img.parentElement?.querySelector('.g-missing');
+  if(fallback){
+   fallback.hidden=!!url;
+   fallback.textContent=t('Превью недоступно');
+  }
   if(!url){img.hidden=true;img.removeAttribute('src');return}
   if(img.getAttribute('src')===url&&!img.hidden)return;
   img.hidden=false;
-  img.onerror=()=>{img.alt=t('Превью недоступно');if(img.id==='tcurrent')img.hidden=true};
+  img.onerror=()=>{
+   if(img.getAttribute('src')!==url||lookup(item.id)!==item)return;
+   // A file can disappear after the catalog response. Retry on the next load.
+   item.preview_available=false;
+   picture(img,item);
+   if(img===$('zoomphoto'))zoom.close();
+   actions();
+  };
   img.src=url;
  }
 
@@ -107,7 +120,7 @@ const themeGallery=(()=>{
   for(const item of shown){
    const el=document.createElement('article');
    el.className='gc';
-   el.innerHTML='<button class="pick"><img alt=""><span class="g-caption"><b></b><small></small></span><span class="inuse"></span><span class="mark" aria-hidden="true">✓</span></button><button class="star"></button>';
+   el.innerHTML='<button class="pick"><img alt=""><span class="g-missing" hidden></span><span class="g-caption"><b></b><small></small></span><span class="inuse"></span><span class="mark" aria-hidden="true">✓</span></button><button class="star"></button>';
    const b=el.querySelector('.pick'),fav=el.querySelector('.star'),tag=el.querySelector('.inuse');
    b.dataset.id=item.id;
    const title=b.querySelector('b');
@@ -173,23 +186,28 @@ const themeGallery=(()=>{
  }
  async function load(force=false){
   if(loading)return;
+  clearTimeout(refreshTimer);
   loading=true;
   $('reload-themes').disabled=true;
   if(force)$('reload-themes').textContent=t('Загрузка…');
   actions();
   try{
-   const data=force?await post('/api/themes/refresh'):await (await fetch('/api/themes')).json();
+   const data=force?await post('/api/themes/refresh'):await getCatalog();
    if(!data.themes)throw Error(data.error||t('Нет данных каталога'));
    rows=data.themes;
    issue=data.error||'';
    checked=data.checked;
    favorites=new Set(data.favorites);
    updateFilters();
-
+   if(data.updating)refreshTimer=setTimeout(()=>{if(dialog.open)load()},1000);
   }catch(e){issue=e.message}
   finally{
    loading=false;$('reload-themes').disabled=false;$('reload-themes').textContent=t('Обновить каталог');
    status(device,fresh,busy);
+   if(zoom.open){
+    if(preview(lookup(choice)))showPreview();
+    else zoom.close();
+   }
   }
  }
 

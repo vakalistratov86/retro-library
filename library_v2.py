@@ -2,6 +2,7 @@
 from functools import lru_cache
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -168,6 +169,30 @@ def _web_cards():
     return CardEngine(media, layers)
 
 
+@lru_cache(maxsize=12)
+def _playlist_labels(playlist, revision):
+    """Index one playlist per on-disk revision, without checking every ROM."""
+    labels = {}
+    for item in json.loads(playlist.read_text('utf-8'))['items']:
+        labels.setdefault(item['path'].split('RetroArch/', 1)[-1], item['label'])
+    return labels
+
+
+def playlist_entry(s, path):
+    """Read-only lookup for cards and save listings. Mutations use the full catalog."""
+    for db, *_ in s.SYSTEMS.values():
+        playlist = s.ROOT / 'playlists' / (db + '.lpl')
+        try:
+            st = playlist.stat()
+            revision = (st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size)
+            label = _playlist_labels(playlist, revision).get(path)
+        except FileNotFoundError:
+            continue
+        if label is not None:
+            return db, label
+    raise ValueError('Игра не найдена')
+
+
 def art(s, kind, query):
     """Render the same web artwork regardless of the Apple TV theme."""
     if kind == 'banner':
@@ -179,10 +204,11 @@ def art(s, kind, query):
             return scenes.read(name + '.png')
     if kind != 'card':
         return None
-    game = game_by_path(s, query.get('path', [''])[0])
-    cover = s.safe_path(s.ROOT, game['cover']) if game['cover'] else None
-    db = s.SYSTEMS[game['system']][0]
-    key = hashlib.sha256(repr((WEB_ART_VERSION, db, game['label'],
+    from metadata import artwork_label
+    db, label = playlist_entry(s, query.get('path', [''])[0])
+    relative = f'thumbnails/{db}/Named_Boxarts/{artwork_label(label)}.png'
+    cover = s.safe_path(s.ROOT, relative) if (s.ROOT / relative).is_file() else None
+    key = hashlib.sha256(repr((WEB_ART_VERSION, db, label,
                                s.digest(cover) if cover else '')).encode()).hexdigest()
     dest = s.safe_path(s.STATE, 'card-cache/' + key + '.png')
     with _render_lock:
@@ -190,7 +216,7 @@ def art(s, kind, query):
             engine = _web_cards()
             if db not in engine.systems:
                 return cover.read_bytes() if cover else None
-            card = engine.thumbnail(db, game['label'], cover)
+            card = engine.thumbnail(db, label, cover)
             output = io.BytesIO()
             card.crop(card.getbbox()).save(output, 'PNG', compress_level=2)
             dest.parent.mkdir(parents=True, exist_ok=True)

@@ -6,6 +6,7 @@ requires attention, independently of other slots and the library transfer.
 """
 from collections import defaultdict
 import hashlib
+from http.client import HTTPException
 import os
 from pathlib import PurePosixPath
 import re
@@ -13,9 +14,12 @@ import shutil
 import tempfile
 import unicodedata
 
+import integrity
+
 ROOTS = ('saves', 'states')
 LIMIT = 256 * 1024**2
 HEX = re.compile(r'[a-f0-9]{64}')
+CHECK_GAME = 'Сначала проверьте файлы игры на Apple TV'
 EXT = {'states': re.compile(r'(.+)\.state(?:\d+|\.auto)?', re.I),
        'saves': re.compile(r'(.+)\.(?:srm|sav|rtc|mcr|dsv|srm\d+|save\.zip)', re.I)}
 CORES = {'nestopia': ('nestopia', 'nestopiaue'), 'snes9x': ('snes9x',),
@@ -151,6 +155,8 @@ def new_row(s, g, slot):
 
 
 def import_capture(s, index, by_name, base, when, hold=False, live=False):
+    if live:
+        checks, dav = integrity.Checks(s), s.DAV()
     for name in ROOTS:
         for p in (base / name).rglob('*'):
             slot = p.relative_to(base).as_posix()
@@ -160,6 +166,20 @@ def import_capture(s, index, by_name, base, when, hold=False, live=False):
             g = games[0]
             rows = index['games'].setdefault(g['path'], {})
             p = s.safe_path(base, slot)
+            if live:
+                # The full snapshot remains available even if a save belongs
+                # to a different revision. Never promote it to this ROM's slot.
+                prior = rows.get(slot, {}).get('local')
+                if prior and prior['sha256'] == s.digest(p):
+                    continue
+                try:
+                    verified = all(checks.confirm(part, s.safe_path(s.ROOT, part), dav)['state'] == 'present'
+                                   for part in (g['path'], *g['dependencies']))
+                except (OSError, HTTPException, RuntimeError, KeyError):
+                    verified = False
+                if not verified:
+                    index.setdefault('warnings', {})[g['path']] = CHECK_GAME
+                    continue
             if slot not in rows:
                 rows[slot] = new_row(s, g, slot)
             row = rows[slot]
@@ -198,11 +218,13 @@ def capture_latest(s):
     with s.lock:
         index = ledger(s)
         snapshot = s.read_json(s.STATE / 'capture-latest.json', {})
-        if snapshot.get('directory'):
-            base = s.safe_path(s.STATE / 'captures', snapshot['directory'])
-            import_capture(s, index, candidates(s.catalog()), base, snapshot['captured'], live=True)
-            index['migrated'] = True
-            commit(s, index)
+        by_name = candidates(s.catalog())
+    # The backup owns sync_lock. Let the UI keep reading while checking discs.
+    if snapshot.get('directory'):
+        base = s.safe_path(s.STATE / 'captures', snapshot['directory'])
+        import_capture(s, index, by_name, base, snapshot['captured'], live=True)
+        index['migrated'] = True
+        commit(s, index, preserve_selection=True)
 
 
 def migrate(s):
@@ -248,7 +270,7 @@ def remote_slots(s, dav):
     return files
 
 
-def fetch(s, dav, slot, size, prior=None):
+def fetch(s, dav, slot, size, prior=None, *, confirm=None):
     if type(size) is not int or not 0 < size <= LIMIT:
         raise ValueError('Неверный размер сохранения на Apple TV')
     with tempfile.TemporaryDirectory(dir=s.STATE) as tmp:
@@ -259,6 +281,8 @@ def fetch(s, dav, slot, size, prior=None):
         if prior and prior['sha256'] == key:
             checked(s, prior)
             return prior
+        if confirm is not None and not confirm():
+            return None
         # A core can still be writing while the directory is being scanned.
         if dav.remote_hash(slot) != (key, n):
             raise ValueError('Сохранение изменилось при чтении, повторите проверку')
@@ -269,7 +293,14 @@ def _problem(row, message, status='blocked'):
     row.update(status=status, message=message)
 
 
-def _sync_slot(s, dav, g, row, size, settings, summary, progress):
+def _missing_disputed(row):
+    prior = row.get('remote')
+    if prior and prior['sha256'] != (row.get('local') or {}).get('sha256'):
+        remember(row, prior)
+    row.update(remote=None, disputed=True, missing_after_conflict=True)
+
+
+def _sync_slot(s, dav, g, row, size, settings, summary, progress, confirm):
     slot, local = row['path'], row['local']
     if row['binding'] != identity(s, g, slot):
         _problem(row, 'Изменились файлы игры, ядро или сборка RetroArch')
@@ -278,16 +309,16 @@ def _sync_slot(s, dav, g, row, size, settings, summary, progress):
         checked(s, local)
     if size is None:
         if row.get('status') == 'conflict' or row.get('disputed') or row.get('unread'):
-            prior = row.get('remote')
-            if prior and prior['sha256'] != (local or {}).get('sha256'):
-                remember(row, prior)
-            row.update(remote=None, disputed=True, missing_after_conflict=True)
+            _missing_disputed(row)
             _problem(row, 'После расхождения файл исчез с Apple TV. Выберите версию в истории.')
             return
         row.update(remote=None, status='local', message='')
         if not local or not settings['push_saves'] or row.get('hold'):
             if row.get('hold'):
                 row['message'] = 'После восстановления архива выберите игру для переноса сохранений'
+            return
+        if not confirm():
+            _problem(row, CHECK_GAME)
             return
         with s.lock:
             if not s.read_json(s.STATE / 'selection.json', {}).get(g['path'], True):
@@ -312,7 +343,10 @@ def _sync_slot(s, dav, g, row, size, settings, summary, progress):
             return
         remote = local
     else:
-        remote = fetch(s, dav, slot, size, row.get('remote'))
+        remote = fetch(s, dav, slot, size, row.get('remote'), confirm=confirm)
+        if remote is None:
+            _problem(row, CHECK_GAME)
+            return
     row.pop('unread', None)
     previous = row.get('remote')
     if previous and previous['sha256'] != remote['sha256'] and previous != local:
@@ -333,6 +367,7 @@ def run(s, dav, games, results, tracker, settings, *, verify=None, scope=None, c
     deep = verify is not None
     if not deep:
         migrate(s)
+        checks = checks or integrity.Checks(s)
     index = ledger(s)
     by_name = candidates(games)
     summary = dict(checked=s.now(), pulled=0, sent=0, pending=0, conflicts=0, total=0, errors=[])
@@ -351,6 +386,7 @@ def run(s, dav, games, results, tracker, settings, *, verify=None, scope=None, c
         collisions[norm(path)].add(path)
     owners = defaultdict(set)
     locations = defaultdict(set)
+    known_locations = defaultdict(set)
     for path in remote:
         name = PurePosixPath(path).name
         for g in identify(path, by_name)[0]:
@@ -359,12 +395,37 @@ def run(s, dav, games, results, tracker, settings, *, verify=None, scope=None, c
         for path in records:
             collisions[norm(path)].add(path)
             owners[norm(path)].add(owner)
+            known_locations[owner, norm(PurePosixPath(path).name)].add(path)
+
+    def confirm_game(g):
+        # A cached positive hash says nothing about a same-size replacement on
+        # the device. Only re-read large discs on actual save changes/transfers.
+        for part in (g['path'], *g['dependencies']):
+            result = results.get(part, {})
+            if result.get('state') == 'present':
+                result.update(checks.confirm(part, s.safe_path(s.ROOT, part), dav))
+            if result.get('state') != 'present':
+                index['warnings'][g['path']] = CHECK_GAME
+                return False
+        return True
+
     for path in sorted({p for paths in collisions.values() for p in paths}):
         possible, reason = identify(path, by_name)
         if len(collisions[norm(path)]) != 1:
             reason = 'Неоднозначный регистр пути сохранения'
-        if len(possible) == 1 and locations[possible[0]['path'], norm(PurePosixPath(path).name)] - {path}:
-            reason = 'Путь слота изменился или дублируется. Проверьте каталоги сохранений.'
+        if len(possible) == 1:
+            key = possible[0]['path'], norm(PurePosixPath(path).name)
+            # A device reset erases the clue about which directory was active.
+            # Keep all versions but require a deliberate choice of destination.
+            if (locations[key] or known_locations[key]) - {path}:
+                reason = 'Путь слота изменился или дублируется. Проверьте каталоги сохранений.'
+                existing = index['games'].get(key[0], {}).get(path)
+                if existing:
+                    existing['disputed'] = True
+                    if path not in remote:
+                        _missing_disputed(existing)
+                    if locations[key]:
+                        existing.pop('missing_after_conflict', None)
         if len(possible) == 1 and owners[norm(path)] - {possible[0]['path']}:
             reason = 'Сохранение ранее принадлежало другой игре'
         if reason:
@@ -380,20 +441,15 @@ def run(s, dav, games, results, tracker, settings, *, verify=None, scope=None, c
         if not g['selected'] or (verify and verify != g['path']):
             continue
         parts = [g['path'], *g['dependencies']]
-        if not deep and checks:
-            # The normal library scan optimizes large discs by checking size.
-            # A matching size alone cannot establish save compatibility.
-            for part in parts:
-                result = results.get(part, {})
-                if result.get('state') == 'present' and result.get('verification') != 'sha256':
-                    result.update(checks.compare(part, s.safe_path(s.ROOT, part), dav, force=True))
         if any(results.get(p, {}).get('state') != 'present' for p in parts):
-            index['warnings'][g['path']] = 'Сначала проверьте файлы игры на Apple TV'
+            index['warnings'][g['path']] = CHECK_GAME
             continue
         rows = index['games'].setdefault(g['path'], {})
         row = rows.get(path)
         if not row:
             if path not in remote or not settings['pull_saves']:
+                continue
+            if not deep and not confirm_game(g):
                 continue
             row = new_row(s, g, path)
         local = row['local']
@@ -426,7 +482,8 @@ def run(s, dav, games, results, tracker, settings, *, verify=None, scope=None, c
             if results[slot]['state'] == 'missing':
                 s.status.update(phase='syncing', current=slot)
                 tracker.start(slot)
-            _sync_slot(s, dav, g, row, remote.get(slot), settings, summary, tracker.measure)
+            _sync_slot(s, dav, g, row, remote.get(slot), settings, summary, tracker.measure,
+                       lambda: confirm_game(g))
         except Exception as exc:
             _problem(row, str(exc), 'error')
             summary['errors'].append(slot + ': ' + str(exc))

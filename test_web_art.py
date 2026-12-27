@@ -27,6 +27,27 @@ class WebArtworkTests(TestCase):
     def art(kind, **query):
         return library_v2.art(s, kind, {k: [v] for k, v in query.items()})
 
+    def test_cards_do_not_rescan_roms_and_follow_playlist_changes(self):
+        game = s.catalog()[0]
+        playlist = s.ROOT / 'playlists' / (s.SYSTEMS[game['system']][0] + '.lpl')
+        data = s.read_json(playlist, {})
+        with patch.object(s, 'catalog', side_effect=AssertionError('unexpected full catalog scan')):
+            self.assertEqual(library_v2.playlist_entry(s, game['path'])[1], game['label'])
+            original = self.art('card', path=game['path'])
+            self.assertEqual(original, self.art('card', path=game['path']))
+            data['items'][0]['label'] = 'Renamed game'
+            s.atomic_json(playlist, data)
+            self.assertNotEqual(original, self.art('card', path=game['path']))
+            s.atomic_json(playlist, {'items': []})
+            with self.assertRaisesRegex(ValueError, 'Игра не найдена'):
+                self.art('card', path=game['path'])
+
+    def test_snapshot_matches_catalog_including_missing_and_empty_files(self):
+        games = s.catalog()
+        (s.ROOT / games[0]['path']).write_bytes(b'')
+        (s.ROOT / games[1]['path']).unlink()
+        self.assertEqual(s.catalog(s.inventory()), s.catalog())
+
     def test_xmb_switch_and_reset_do_not_restyle_the_library(self):
         def web_signature():
             snap = s.state_snapshot()
