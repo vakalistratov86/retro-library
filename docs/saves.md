@@ -2,9 +2,9 @@
 
 [Русский](saves.ru.md) · [Retro Library](../README.md) · [Backups](backup-recovery.md)
 
-**Version 2.0 is in development.** Use a separate library and simulated device for testing.
+**Release candidate 2.0.0-rc.1.** Use a separate library and simulated device for testing.
 
-Open **Saves** on a game page. The upper table, **RetroArch save states**, shows emulator snapshots. The lower table, **Game saves**, shows data written by the game. Each row shows the NAS and Apple TV copies, size and result of the last comparison. The date tells you when the service received that version. It cannot tell you which copy has more progress.
+Open **Saves** on a game page. The upper table, **RetroArch save states**, shows emulator snapshots. The lower table, **In-game saves**, shows data written by the game. Each row shows the NAS and Apple TV copies, size and result of the last comparison. The date tells you when the service received that version. It cannot tell you which copy has more progress.
 
 ## Regular sync
 
@@ -14,6 +14,8 @@ Open **Saves** on a game page. The upper table, **RetroArch save states**, shows
 4. Before closing RetroArch, check that the slot shows **Match**. The file server can only access data after RetroArch writes it to disk. If automatic checks are disabled, start a manual check.
 
 Deselecting a game removes it from the generated playlist and stops syncing its slots. Files already on Apple TV stay there. Reselecting the game allows missing slots to be restored. A file deleted on Apple TV may return during the next check.
+
+If a save has moved between folders and both paths disappear after a reset, check the game and its core before choosing a version. The service keeps the history and pauses automatic transfer for ambiguous paths. A fresh game file check before a transfer can take time for large disc images.
 
 ## Choose a version
 

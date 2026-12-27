@@ -1,11 +1,11 @@
-# Retro Library 2.0.0
+# Retro Library 2.0.0-rc.1
 
 [![CI](https://github.com/vakalistratov86/retro-library/actions/workflows/ci.yml/badge.svg)](https://github.com/vakalistratov86/retro-library/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 A self-hosted library manager for **RetroArch on Apple TV**, designed for TrueNAS SCALE and Docker. Keep your collection on a NAS, choose what belongs in the Apple TV playlist, restore missing files, and make portable backups from an English or Russian web interface.
 
-**Local development build.** Version 2.0.0 is unpublished. The [quick start](#quick-start) below builds this checkout and uses disposable storage. Keep it separate from production data and your Apple TV. The [TrueNAS guide](docs/truenas.md) and its image tag refer to the 1.9.x series.
+**[Release candidate 2.0.0-rc.1](https://github.com/vakalistratov86/retro-library/releases/tag/v2.0.0-rc.1)** for Linux AMD64. Use disposable storage or copies of both data directories. The [quick start](#quick-start) leaves the production library and Apple TV disconnected. See [TrueNAS](docs/truenas.md) for a sample deployment and rollback.
 
 **English** · [Русский](docs/README.ru.md) · [Language settings](#language-settings) · [Quick start](#quick-start)
 
@@ -73,11 +73,11 @@ The app bundles 107 offline platform marks matched by RetroArch database name. U
 
 ## Quick start
 
-From the local 2.0.0 checkout, build the image and run the isolated smoke test. Docker needs the base image and Python dependencies for the build. The test starts the container with networking disabled and temporary library and state directories, checks the health endpoint and UI assets, then removes the container.
+Pull the exact release candidate and run the isolated smoke test from its source directory. The test starts the container with networking disabled and temporary library and state directories, checks the health endpoint and UI assets, then removes the container.
 
 ```sh
-docker build -t retro-library:2.0.0-dev .
-bash scripts/check_image.sh retro-library:2.0.0-dev
+docker pull ghcr.io/vakalistratov86/retro-library:2.0.0-rc.1
+bash scripts/check_image.sh ghcr.io/vakalistratov86/retro-library:2.0.0-rc.1
 ```
 
 For a temporary browser preview on a development computer, run the following command and open [the local UI](http://127.0.0.1:30808). The device address points back into the container. The theme and metadata providers are disabled. Files disappear when the container stops.
@@ -88,7 +88,7 @@ docker run --rm --read-only -p 127.0.0.1:30808:8080 \
   --tmpfs /library:uid=1000,gid=1000,mode=0700 \
   --tmpfs /state:uid=1000,gid=1000,mode=0700 \
   -e APPLE_TV_HOST=127.0.0.1 -e METADATA_ENABLED=false -e THEME_CATALOG_ONLINE=false \
-  retro-library:2.0.0-dev
+  ghcr.io/vakalistratov86/retro-library:2.0.0-rc.1
 ```
 
 Use **Library → Add game** to upload test data. The device will appear offline. For a persistent test, use separate copies of the directories and a disposable RetroArch test endpoint. Compose reads `.env` and mounts `LIBRARY_PATH` at `/library` and `STATE_PATH` at `/state`. Set `PUID` and `PGID` to match their owner.
@@ -161,6 +161,7 @@ python -m venv .venv
 # Activate the environment for your shell, then:
 python -m pip install -r requirements.txt
 python -m unittest -v
+node --test scripts/test_i18n.cjs
 node --check i18n.js
 node --check app.js
 node --check library.js

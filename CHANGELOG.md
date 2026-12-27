@@ -1,9 +1,12 @@
 # Changelog
 
-## 2.0.0 — Unreleased
+## 2.0.0-rc.1
 
-Local development build. The published 1.9.x versions remain available separately.
+First 2.0 release candidate for isolated testing. Version 1.9.0 remains the stable release. Back up both data directories before testing an upgrade.
 
+- Check the current game files before exchanging new save data. Stop automatic recovery of ambiguous save paths when the device is reset after a folder change.
+- Show a placeholder when a theme preview is missing from an offline catalog.
+- Index artwork by playlist revision and reuse the validated inventory to reduce repeated disk scans on large libraries.
 - Add English and Russian to the web interface, notifications, activity and recovery tools. Choose the interface and game description languages independently in each browser.
 - Keep localized game descriptions, genres and source credits together. Reuse existing information when a translation is missing. Language changes leave playlists, manual edits and Apple TV settings intact.
 - Redesign the web UI with a home page, grid and list views, favorites, bulk selection, six game tabs and a management section for sync, files, profiles, themes, archives, logs and settings.

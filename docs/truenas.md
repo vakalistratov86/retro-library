@@ -2,36 +2,36 @@
 
 [Русский](truenas.ru.md) · [Retro Library](../README.md) · [Releases](releases.md) · [Backups](backup-recovery.md)
 
-## Test the 2.0 development build
+## Build the release candidate from source
 
-**2.0.0 is unpublished.** Use a separate Docker test host. Run these commands from the 2.0 source directory to build a local image and test its startup.
+**Retro Library 2.0.0-rc.1.** Use a separate Docker test host. Run these commands from the 2.0 source directory to build a local image and test its startup.
 
 ```sh
-docker build --platform linux/amd64 -t retro-library:2.0.0 .
-bash scripts/check_image.sh retro-library:2.0.0
+docker build --platform linux/amd64 -t retro-library:2.0.0-rc.1 .
+bash scripts/check_image.sh retro-library:2.0.0-rc.1
 ```
 
 The check starts a temporary container without external networking or published ports. It uses disposable data directories, checks the service and its web assets, then removes the container. For upgrade tests use separate writable copies of **both** data directories, keep networking disabled and use a simulated device. Keep the live NAS datasets and Apple TV out of the test.
 
-## Test the previous release candidate
+## Test the published container
 
-The previous **1.9.1-rc.1** prerelease targets `linux/amd64`. The next example pulls that version from GitHub Container Registry (GHCR) and runs it with temporary data and networking disabled.
+The **2.0.0-rc.1** prerelease targets `linux/amd64`. The next example pulls that version from GitHub Container Registry (GHCR) and runs it with temporary data and networking disabled.
 
 ```sh
-docker pull ghcr.io/vakalistratov86/retro-library:1.9.1-rc.1
+docker pull ghcr.io/vakalistratov86/retro-library:2.0.0-rc.1
 docker run --rm --name retro-library-rc-test --network none --read-only \
   --tmpfs /tmp:mode=1777,size=64m \
   --tmpfs /library:uid=1000,gid=1000,mode=0700 \
   --tmpfs /state:uid=1000,gid=1000,mode=0700 \
   -e APPLE_TV_HOST=127.0.0.1 -e METADATA_ENABLED=false -e THEME_CATALOG_ONLINE=false \
-  ghcr.io/vakalistratov86/retro-library:1.9.1-rc.1
+  ghcr.io/vakalistratov86/retro-library:2.0.0-rc.1
 ```
 
 In another terminal, run `docker inspect --format '{{.State.Health.Status}}' retro-library-rc-test`. Allow about a minute for the first check. The container should become healthy while waiting for RetroArch. Press Ctrl+C in the first terminal to discard the test.
 
 ## Install with Docker-based Custom Apps
 
-The following example is for the **previous 1.9.1-rc.1 candidate**. This configuration publishes the UI on your LAN and enables communication with Apple TV. Use it only when ready for automatic synchronization.
+The following example is for the **2.0.0-rc.1 candidate**. This configuration publishes the UI on your LAN and enables communication with Apple TV. Use it only when ready for automatic synchronization.
 
 1. Create persistent datasets for the library and private state. Give the container UID/GID read and write access to those paths. The example uses `1000:1000`.
 2. In **Apps → Discover Apps → Install via YAML**, paste the example below. Replace `POOL`, the NAS LAN address and the Apple TV address. The UI has no login. Bind it only to a trusted LAN.
@@ -40,7 +40,7 @@ The following example is for the **previous 1.9.1-rc.1 candidate**. This configu
 ```yaml
 services:
   retro-library:
-    image: ghcr.io/vakalistratov86/retro-library:1.9.1-rc.1
+    image: ghcr.io/vakalistratov86/retro-library:2.0.0-rc.1
     user: "1000:1000"
     restart: unless-stopped
     read_only: true
@@ -68,7 +68,7 @@ services:
 
 Open `http://<NAS-LAN-IP>:30808` after deployment. Reserve an address for Apple TV in your router if its address changes frequently.
 
-**Local candidate build.** From the 1.9.1-rc.1 source tree use `docker build -t retro-library:1.9.1-rc.1 .`. For an image already on the NAS use `image: retro-library:1.9.1-rc.1` and add `pull_policy: never` under the service. Remove that policy when switching to GHCR so TrueNAS can fetch the image.
+**Local candidate build.** From the 2.0.0-rc.1 source tree use `docker build -t retro-library:2.0.0-rc.1 .`. For an image already on the NAS use `image: retro-library:2.0.0-rc.1` and add `pull_policy: never` under the service. Remove that policy when switching to GHCR so TrueNAS can fetch the image.
 
 ## Update and rollback
 

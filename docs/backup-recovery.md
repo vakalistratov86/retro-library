@@ -2,7 +2,9 @@
 
 [Русский](backup-recovery.ru.md) · [Retro Library](../README.md) · [TrueNAS](truenas.md) · [Save sync](saves.md)
 
-This guide covers the unpublished 2.0.0 development build. Test recovery with disposable copies of both data directories and a simulated device. Keep your original 1.9.x installation and data separate.
+This guide covers release candidate 2.0.0-rc.1. Test recovery with disposable copies of both data directories and a simulated device. Keep your original 1.9.x installation and data separate.
+
+Local service preferences in `/state/preferences.json` stay on the host and are excluded from the portable TAR. Backups made by version 1.9.0 omit theme favorites. Keep snapshots of both directories for an exact rollback.
 
 ## Which operation to use
 

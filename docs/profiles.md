@@ -2,7 +2,7 @@
 
 [Русский](profiles.ru.md) · [Retro Library](../README.md) · [Save sync](saves.md) · [Backups](backup-recovery.md)
 
-**Version 2.0 is in development.** Test with copies of both data directories and a simulated device. The device actions below describe what happens when connected to RetroArch.
+**Release candidate 2.0.0-rc.1.** Test with copies of both data directories and a simulated device. The device actions below describe what happens when connected to RetroArch.
 
 ## XMB themes
 

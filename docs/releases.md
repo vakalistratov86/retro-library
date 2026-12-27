@@ -2,7 +2,7 @@
 
 [Русский](releases.ru.md) · [Retro Library](../README.md) · [TrueNAS](truenas.md)
 
-**Version 2.0.0 is a development build.** The commands for an existing download below use the previous candidate 1.9.1-rc.1. To test 2.0 locally, follow the [isolated build instructions](truenas.md#test-the-20-development-build).
+Download the four assets from [release 2.0.0-rc.1](https://github.com/vakalistratov86/retro-library/releases/tag/v2.0.0-rc.1). Run the verified image in an [isolated test environment](truenas.md).
 
 ## Cut a release
 
@@ -25,4 +25,4 @@ sha256sum -c SHA256SUMS.txt
 docker pull "$(cat retro-library-image.txt)"
 ```
 
-For offline evaluation, run only the checksum command, then load the container archive. For the previous candidate, use `docker load -i retro-library-1.9.1-rc.1-linux-amd64.tar.gz`. The archive contains only the application image. The [TrueNAS guide](truenas.md) describes isolated testing, storage, updates and rollback.
+For offline evaluation, run only the checksum command, then load the container archive. For this candidate, use `docker load -i retro-library-2.0.0-rc.1-linux-amd64.tar.gz`. The archive contains only the application image. The [TrueNAS guide](truenas.md) describes isolated testing, storage, updates and rollback.
