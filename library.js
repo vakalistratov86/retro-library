@@ -48,7 +48,7 @@ const libraryUI = (() => {
   }
 
   const imageURL = (path,g) => '/cover/' + encodeURIComponent(path) + '?v=' + encodeURIComponent(g.art_version || '');
-  const artURL = (kind,g) => '/api/art/' + kind + '?' + new URLSearchParams({
+  const cardURL = g => '/api/art/card?' + new URLSearchParams({
     path:g.path, v:g.art_version || ''
   });
   const backdrop = g => '/api/art/banner?' + new URLSearchParams({system:g.system,v:state?.web_art_version || ''});
@@ -56,7 +56,7 @@ const libraryUI = (() => {
     const path = g.cover || g.artwork?.[0];
     const url = path && imageURL(path,g);
     // The built-in media templates also handle games without a box scan.
-    const source = flat ? url : artURL('card',g);
+    const source = flat ? url : cardURL(g);
     const loading = !flat && url ? '<img loading="lazy" class="rl-plain" src="'+esc(url)+'" alt="">' : '';
     const picture = source ? `<img loading="lazy" decoding="async" src="${esc(source)}"
         ${!flat && url ? `data-rl-fallback="${esc(url)}"` : ''} alt="">` : '';
@@ -82,13 +82,10 @@ const libraryUI = (() => {
     if(node instanceof HTMLImageElement && node.hasAttribute('data-rl-fallback')){
       node.parentElement?.querySelector('.rl-plain')?.remove();
     }
-    if(node instanceof HTMLImageElement && node.classList.contains('rl-keyart')) {
-      node.parentNode.classList.add('rl-has-keyart');
-    }
   },true);
   Object.assign(window,{
     rlFavorite:marked, rlToggleFavorite:toggleFavorite, isFavorite:g=>marked(g.path),
-    toggleFavorite:g=>toggleFavorite(g.path), rlArt:art, rlBackdrop:backdrop, rlCardURL:g=>artURL('card',g)
+    toggleFavorite:g=>toggleFavorite(g.path), rlArt:art, rlBackdrop:backdrop, rlCardURL:cardURL
   });
 
   function setup() {
@@ -361,7 +358,6 @@ const libraryUI = (() => {
     setHTML($('home-view'),`<div class="rl-hero">
       <div class="rl-scene">
         <img class="rl-banner" data-rl-scene src="${esc(backdrop(g))}" alt="">
-        <img class="rl-keyart" data-rl-scene src="${esc(artURL('hero',g))}" alt="">
         <div class="rl-exhibit">${art(g)}</div>
       </div>
       <div class="rl-major">
@@ -397,8 +393,7 @@ const libraryUI = (() => {
         </div>`).join('')}
       </div>
       <article class="rl-preview">
-        <div class="rl-preview-land"><img data-rl-scene src="${esc(backdrop(active))}" alt="">
-          <img data-rl-scene class="rl-keyart" src="${esc(artURL('hero',active))}" alt=""></div>
+        <div class="rl-preview-land"><img data-rl-scene src="${esc(backdrop(active))}" alt=""></div>
         <div class="rl-preview-top">${art(active)}
           <div class="rl-caption"><h2 title="${esc(active.label)}">${esc(active.label)}</h2>${favoriteBtn(active)}</div>
           <div class="rl-meta">${[active.system,m.year,m.genre].filter(Boolean).map(esc).join('<i></i>')}</div>

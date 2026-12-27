@@ -50,18 +50,31 @@ class WebArtworkTests(TestCase):
         self.assertFalse((s.STATE / 'theme-packs').exists())
         self.assertEqual(len(list((s.STATE / 'card-cache').glob('*.png'))), 5)
 
-    def test_cover_and_personal_banner_remain_editable(self):
+    def test_cover_remains_editable_but_legacy_poster_is_ignored(self):
         path = s.catalog()[0]['path']
         plain = self.art('card', path=path)
         self.assertIsNone(self.art('hero', path=path))
-        cover, _, _, banner = library_v2.art_paths(s, s.catalog()[0])
+        game = s.catalog()[0]
+        cover, _, _ = library_v2.art_paths(s, game)
+        banner = cover.replace('Named_Boxarts', 'Named_Banners')
+        scene = self.art('banner', system=game['system'])
         data = BytesIO()
         Image.new('RGB', (110, 150), '#c86829').save(data, 'PNG')
         self.file(cover, data.getvalue())
-        self.file(banner, data.getvalue())
         custom = self.art('card', path=path)
         self.assertNotEqual(custom, plain)
         self.assertNotEqual(custom, data.getvalue())
-        self.assertEqual(self.art('hero', path=path), data.getvalue())
+        previous = s.state_snapshot()['games'][0]
+        self.file(banner, data.getvalue())
+        current = s.state_snapshot()['games'][0]
+        self.assertEqual(previous['art_version'], current['art_version'])
+        self.assertNotIn('banner', current)
+        self.assertIsNone(self.art('hero', path=path))
+        self.assertEqual(self.art('banner', system=game['system'], path=path), scene)
+        self.assertEqual(self.art('card', path=path), custom)
         self.assertEqual(custom, self.art('card', path=path, theme='night-air'))
         self.assertIsNone(self.art('banner', system='../menu'))
+
+    def test_poster_upload_is_no_longer_supported(self):
+        with self.assertRaisesRegex(ValueError, 'Неизвестный тип файла'):
+            s.Handler.upload(None, dict(kind=['banner'], name=['test.png'], system=['NES'], label=['NES']), 32)

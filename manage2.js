@@ -41,10 +41,6 @@ window.managedUI = (() => {
   // Existing artwork and cards are optional. Never use a broken preview as
   // content or fetch a remote image supplied by a game metadata record.
   const banner = system => window.rlBackdrop({system});
-  const gameArt = (kind,g) => '/api/art/'+kind+'?'+new URLSearchParams({
-    path:g.path,v:g.art_version||'',web:state.web_art_version||''
-  });
-  const backgrounds = g => [g?.banner&&gameArt('hero',g),banner(g?.system||'menu')];
   function picture(img, urls) {
     const list = urls.filter(Boolean);
     const key = list.join('|');
@@ -104,7 +100,7 @@ window.managedUI = (() => {
      '<span><b id="mg-policy-title"></b><small id="mg-policy-sub"></small></span>'+next+'</button>');
   const transferHeading={offline:'Нет подключения',scanning:'Проверяем файлы',blocked:'Требуется внимание',done:'Синхронизация'};
   function gameArtwork(img,g){
-    picture(img,[g&&gameArt('card',g),g?.cover&&'/cover/'+encodeURIComponent(g.cover)+'?v='+encodeURIComponent(g.art_version||'')]);
+    picture(img,[g&&window.rlCardURL(g),g?.cover&&'/cover/'+encodeURIComponent(g.cover)+'?v='+encodeURIComponent(g.art_version||'')]);
   }
   function saveStats(s){
     const summary=s.save_sync||{};
@@ -154,7 +150,7 @@ window.managedUI = (() => {
     const artKey=[scene,s.web_art_version,g?.path,g?.art_version].join('|');
     if(core.dataset.key!==artKey) {
       core.dataset.key=artKey;
-      picture($('mg-scene-bg'),backgrounds(g));
+      picture($('mg-scene-bg'),[banner(scene)]);
       gameArtwork($('mg-scene-card'),g);
     }
     $('mg-direction').textContent=step==='offline'?'Ожидание подключения':cur?.direction==='pull'?'Apple TV → NAS':running?'NAS → Apple TV':'NAS ↔ Apple TV';
@@ -398,7 +394,7 @@ window.managedUI = (() => {
     detail.innerHTML='<div class="mg-image"><img hidden alt=""><span>'+esc(label)+'</span><h2>'+esc(game?.label||'Retro Library')+'</h2>'+
       '<p>'+esc(date(current.time))+'</p></div><p class="mg-message">'+esc(current.message)+'</p>'+
       (game?rows([['Платформа',game.system],['Ядро',game.core_name||game.core],['Сохранений',String(game.save_count||0)]]):'')+go;
-    picture(find('img',detail),backgrounds(game));
+    picture(find('img',detail),[banner(game?.system||'menu')]);
     keyEvents=JSON.stringify([s.events,selectedEvent,topic,s.web_art_version]);
   }
   const policyAction=()=>ctl('settings','settings-2','Настройки');

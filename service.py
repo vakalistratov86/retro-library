@@ -178,6 +178,7 @@ def sync_sources(games=None):
     sources = {}
     folders = game_files.bundle_folders(files)
     for rel in files:
+        # Legacy per-game banners are preserved in backups only.
         if rel in excluded or '/Named_Banners/' in rel:
             continue
         if rel not in selected and (game_files.managed_only(rel, folders) or not selection.get(rel, True)
@@ -1229,15 +1230,14 @@ class Handler(BaseHTTPRequestHandler):
             if Path(name).suffix.lower() not in ('.bin', '.rom', '.bios', '.dat') or length > 64 * 1024**2:
                 raise ValueError('BIOS: .bin, .rom, .bios или .dat, до 64 МБ')
             relative = 'system/' + name
-        elif kind in ('cover', 'banner'):
+        elif kind == 'cover':
             if system not in SYSTEMS or Path(name).suffix.lower() != '.png' or length > 10 * 1024**2:
                 raise ValueError('Оформление: PNG до 10 МБ')
             label = query.get('label', [''])[0]
             if not any(g['label'] == label and g['system'] == system for g in catalog()):
                 raise ValueError('Игра для оформления не найдена')
             artlabel = filename(re.sub(r'[&*/:`<>?\\|]', '_', label))
-            folder = 'Named_Banners' if kind == 'banner' else 'Named_Boxarts'
-            relative = f'thumbnails/{SYSTEMS[system][0]}/{folder}/{artlabel}.png'
+            relative = f'thumbnails/{SYSTEMS[system][0]}/Named_Boxarts/{artlabel}.png'
         elif kind == 'rom':
             if system not in SYSTEMS or Path(name).suffix.lower() not in SYSTEMS[system][3]:
                 raise ValueError('Формат не поддерживается для выбранной системы. RAR/7z распакуйте перед загрузкой.')
@@ -1259,7 +1259,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError('Загрузка прервана')
                     f.write(chunk)
                     remaining -= len(chunk)
-            if kind in ('cover', 'banner') and temp.read_bytes()[:8] != b'\x89PNG\r\n\x1a\n':
+            if kind == 'cover' and temp.read_bytes()[:8] != b'\x89PNG\r\n\x1a\n':
                 raise ValueError('Файл не является PNG')
             if kind == 'bios' and name.lower() in BIOS_MD5 and digest(temp, 'md5') != BIOS_MD5[name.lower()]:
                 raise ValueError('Контрольная сумма этого PlayStation BIOS не совпадает с эталоном')
@@ -1273,7 +1273,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not (dest.parent / ref).is_file():
                         raise ValueError('Сначала загрузите файл дорожки/диска: ' + ref)
             with lock:
-                if dest.exists() and kind not in ('cover', 'banner'):
+                if dest.exists() and kind != 'cover':
                     if digest(dest) != digest(temp):
                         raise ValueError('Файл с этим именем уже есть и отличается. Используйте другое имя.')
                     if kind == 'rom':
@@ -1283,7 +1283,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.json({'ok': True, 'duplicate': True, 'path': relative})
                     return
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                if kind in ('cover', 'banner'):
+                if kind == 'cover':
                     from PIL import Image
                     with Image.open(temp, formats=['PNG']) as img:
                         if img.width * img.height > 16_000_000 or img.is_animated:

@@ -17,7 +17,7 @@ import save_sync
 WEB_ART = Path(__file__).with_name('web-art')
 WEB_ART_VERSION = 'library-1'
 _render_lock = threading.Lock()
-KINDS = ('Named_Boxarts', 'Named_Snaps', 'Named_Titles', 'Named_Banners')
+KINDS = ('Named_Boxarts', 'Named_Snaps', 'Named_Titles')
 
 
 def capabilities():
@@ -99,7 +99,7 @@ def enrich(s, snap, files):
                     save_conflicts=sum(x['status'] == 'conflict' for x in info['slots']),
                     save_warning=info['warning'] or next((x['message'] for x in info['slots']
                         if x['status'] in ('blocked', 'error')), ''),
-                    artwork=art[:3], banner=art[3], art_version='-'.join([WEB_ART_VERSION, *stamps]),
+                    artwork=art, art_version='-'.join([WEB_ART_VERSION, *stamps]),
                     added=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(
                         (s.ROOT / path).stat().st_mtime)) if path in files else None)
         for x in info['slots']:
@@ -174,12 +174,9 @@ def art(s, kind, query):
         name = 'menu' if system == 'menu' else s.SYSTEMS[system][0]
         with zipfile.ZipFile(WEB_ART / 'scenes.zip') as scenes:
             return scenes.read(name + '.png')
-    if kind not in ('hero', 'card'):
+    if kind != 'card':
         return None
     game = game_by_path(s, query.get('path', [''])[0])
-    if kind == 'hero':
-        path = s.safe_path(s.ROOT, art_paths(s, game)[3])
-        return path.read_bytes() if path.is_file() else None
     cover = s.safe_path(s.ROOT, game['cover']) if game['cover'] else None
     db = s.SYSTEMS[game['system']][0]
     key = hashlib.sha256(repr((WEB_ART_VERSION, db, game['label'],

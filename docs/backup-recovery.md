@@ -15,7 +15,7 @@ Scheduled save synchronization and a complete device snapshot are independent. T
 
 ## Archive contents
 
-- `library/` includes managed downloads, BIOS, complete NAS playlists and thumbnails, including custom web images in `Named_Banners`.
+- `library/` includes managed downloads, BIOS, complete NAS playlists and thumbnails. Backups retain legacy `Named_Banners` files. The web UI ignores them, and the service skips them during Apple TV sync.
 - `state/` holds metadata, game selection, game and theme favorites and capture bookkeeping when present. Every backup includes the entire saved profile collection in `state/profiles/`, including rollback snapshots, even when the device is unavailable.
 - `state/save-v2/index.json` links ROM paths and slots to current and historical versions. The matching `state/save-v2/objects/` files are stored by SHA-256, with identical data included once. The service keeps versions without automatic expiry. Monitor free space on the NAS and the backup destination.
 - `apple-tv/` contains the latest successful capture of saves, states, `config/`, `remaps/`, `autoconfig/` and supported root RetroArch configuration files. Fresh capture is enabled by default. Check the timestamp, file count and warnings before relying on an archive.

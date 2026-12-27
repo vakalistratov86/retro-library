@@ -229,9 +229,11 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(game['metadata']['description']['text'],'Пример.')
         self.assertEqual(game['label'],'Новая игра')
         self.assertEqual((s.ROOT / game['cover']).read_bytes(), b'old cover')
-        self.assertEqual((s.ROOT / game['banner']).read_bytes(), b'landscape')
+        self.assertNotIn('banner', game)
+        self.assertEqual((s.ROOT / banner).read_bytes(), b'landscape')
+        self.assertFalse((s.ROOT / game['cover'].replace('Named_Boxarts', 'Named_Banners')).exists())
         self.assertFalse(any('Named_Banners' in file for file in s.sync_sources()))
-        self.assertIn('library/' + game['banner'], dict((key, path) for path, key in s.backup_files()))
+        self.assertIn('library/' + banner, dict((key, path) for path, key in s.backup_files()))
         del self.tv[self.state]
         self.sync()
         self.assertEqual(self.tv[self.state], b'level')

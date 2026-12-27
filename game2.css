@@ -44,7 +44,6 @@ body[data-view="game"] #rl-nav {position:relative;z-index:5;background:linear-gr
   background:radial-gradient(ellipse at 87% 35%,#9a654aa3,transparent 58%),linear-gradient(120deg,#171c25,#192e33)
 }
 .gd-bkg>img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:72% 62%}
-.gd-bkg>img+img {object-position:64% 36%}
 .gd-bkg::after {content:"";position:absolute;inset:0;background:linear-gradient(180deg,#0b0c1199 0%,transparent 26%,transparent 50%,#0e1014 98%),linear-gradient(90deg,#0a0c11af 4%,#0a0c11da 25%,#0a0c11b8 53%,#090a0d08 80%)}
 #game-view> :not(.gd-bkg) {position:relative}
 .gd-crumb {padding:15px 0 25px;display:flex;align-items:center;gap:11px;font-size:15px;color:#c4cbd5}
@@ -100,12 +99,6 @@ body[data-view="game"] #rl-nav {position:relative;z-index:5;background:linear-gr
 #game-view .gd-media .gd-image img:not(.rl-art img) {padding:20px}
 #game-view .gd-example .rl-art {width:75%;height:82%;position:absolute;top:8%;transform:rotate(-7deg)}
 .gd-media figcaption {padding:17px 20px;font-size:18px;font-weight:600}
-.gd-wallpaper {display:flex;align-items:center;gap:22px;padding:20px;margin-top:20px}
-#game-view .gd-wallpaper p {margin-top:7px}
-#game-view .gd-wallpaper .gd-btn {flex-shrink:0;margin-left:auto}
-#game-view .gd-landscape {position:relative;flex:0 0 220px;aspect-ratio:2.5;border-radius:10px;overflow:hidden}
-.gd-landscape img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.gd-landscape svg {position:absolute;right:10px;top:10px;padding:6px;box-sizing:content-box;border-radius:8px;background:#0009}
 .gd-fact {display:flex;justify-content:space-between;align-items:center;gap:15px;min-height:47px;font-size:16px;border-bottom:var(--gd-line);padding:10px 0}
 .gd-fact span {color:var(--gd-muted);font-weight:445}
 :is(#game-view,.gd-dialog) .gd-fact b {text-align:right;font-weight:525}
@@ -230,9 +223,6 @@ dialog.gd-dialog {
   .gd-overview .gd-image {aspect-ratio:1.55}
   .gd-pair {grid-template-columns:100%}
   .gd-media {grid-template-columns:repeat(2,minmax(0,1fr))}
-  .gd-wallpaper {flex-wrap:wrap;gap:14px}
-  #game-view .gd-wallpaper .gd-btn {margin-left:0}
-  .gd-wallpaper>div {flex:1 1 270px}
   .gd-banner {display:none}
   .gd-rules>.gd-pad>.gd-link {display:inline-flex!important;margin:6px 20px 6px 0!important}
 }
@@ -268,7 +258,6 @@ dialog.gd-dialog {
   .gd-table-title {padding:17px 14px}
   .gd-rev>:last-child {margin:0}
   #game-view .gd-media {gap:12px}
-  #game-view .gd-landscape {flex-basis:100%}
   .gd-media figcaption {padding:12px;font-size:15px}
   #game-view .gd-media .gd-image img:not(.rl-art img) {padding:9px}
   #game-view #game-readiness p {display:flex;flex-direction:column;gap:2px}

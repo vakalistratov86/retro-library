@@ -5,7 +5,7 @@
 Local development build. The published 1.9.x versions remain available separately.
 
 - Redesign the web UI with a home page, grid and list views, favorites, bulk selection, six game tabs and a management section for sync, files, profiles, themes, archives, logs and settings.
-- Edit game metadata and add custom PNG backgrounds under `Named_Banners`. These stay on the NAS. Bundle Lucide and Feather icons and local Golos Text and Manrope fonts.
+- Show 3D game media on a shared background for each platform on the home page. Remove per-game background uploads. Keep custom covers, title screens, screenshots and metadata editing. Bundle Lucide and Feather icons and local Golos Text and Manrope fonts.
 - Sync supported saves and RetroArch states for selected games in both directions. Import device progress, restore missing slots, compare conflicts and recover earlier versions. See the [save guide](docs/saves.ru.md).
 - Store versions by SHA-256 without automatic expiry. Import matching slots from an earlier capture and include the save index, objects and game favorites in portable backups.
 - Configure automatic passes, interval, initial upload selection, independent save directions and provider preferences. Manual synchronization stays available when automatic checks are off.

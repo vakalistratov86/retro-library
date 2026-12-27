@@ -19,7 +19,7 @@ Earlier versions include [stable 1.9.0](https://github.com/vakalistratov86/retro
 
 ## RetroArch themes
 
-Selecting a theme changes RetroArch on Apple TV only. Web cards, game media and backgrounds use the local templates in `web-art/` even when the device uses the original menu. The catalog and the device status panel show the actual Apple TV theme. Custom game covers and web banners take precedence for that game.
+Selecting a theme changes RetroArch on Apple TV only. On the home page, every game appears as a 3D cartridge, floppy disk or disc case against a shared background for its platform. These templates come from `web-art/`. The catalog and the device status panel show the actual Apple TV theme.
 
 [Standalone themes 2.3.0](https://github.com/vakalistratov86/retroarch-themes/releases/tag/v2.3.0) · [Offline catalog ZIP](https://github.com/vakalistratov86/retroarch-themes/releases/download/v2.3.0/theme-store.zip)
 
@@ -133,7 +133,7 @@ Uncertain matches remain **Уточните игру** rather than receiving a g
 
 Artwork follows RetroArch's `thumbnails/<playlist>/Named_Boxarts|Named_Snaps|Named_Titles/<label>.png` layout. The service decodes source images with Pillow and writes PNG. Canonical playlist labels and artwork filenames are updated together. ROM filenames and save paths stay unchanged; existing custom artwork is preserved.
 
-Use **Оформление → Загрузить фон PNG** for a game-specific web banner. It lives in `thumbnails/<playlist>/Named_Banners/<label>.png` on the NAS. This image stays out of the Apple TV transfer plan.
+Use **Оформление → Загрузить обложку PNG** to replace a game’s cover. Title screens and screenshots remain available. The UI ignores legacy files in `Named_Banners`. Backups retain them, and sync excludes them from Apple TV.
 
 The UI bundles [Lucide and Feather icons](LICENSE-lucide.txt) under ISC and MIT, plus [Golos Text](fonts/golos-text-OFL.txt) and [Manrope](fonts/manrope-OFL.txt) under the SIL Open Font License 1.1. See [NOTICE](NOTICE) for third-party rights and attribution. Wikipedia text retains a source link and CC BY-SA 4.0 attribution in the UI; it may be shortened. The project's MIT license applies to project code, not downloaded content.
 

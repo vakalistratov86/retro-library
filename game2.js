@@ -15,7 +15,6 @@ window.rlGame = (() => {
   const icon = (name, width=19) => window.rlIcon(name, width);
   const basename = path => path.split('/').pop();
   const current = () => state?.games.find(g => g.path === detailPath);
-  const banner = g => '/api/art/hero?'+new URLSearchParams({path:g.path,v:g.art_version||''});
   const fmt = t => {
     const value = new Date(typeof t === 'number' && t < 1e11 ? t*1000 : t);
     return !t || isNaN(value) ? '—' : value.toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'});
@@ -61,9 +60,8 @@ window.rlGame = (() => {
     const wiki = publicSource(m.description?.url);
     const credit = wiki && description ? `<a href="${E(wiki)}" target="_blank" rel="noopener noreferrer">Wikipedia · CC BY-SA 4.0 · фрагмент</a>` : '';
     const facts = [m.year,m.genre,m.players ? m.players+' чел.' : null].filter(Boolean).map(E);
-    const heroArt = g.banner ? `<img data-rl-scene alt="" src="${E(banner(g))}">` : '';
     const previous = {library:'Библиотека',home:'Главная',favorites:'Избранное',sync:'Синхронизация'}[back] || 'Назад';
-    return `<div class="gd-bkg"><img data-rl-scene alt="" src="${E(window.rlBackdrop(g))}">${heroArt}</div>
+    return `<div class="gd-bkg"><img data-rl-scene alt="" src="${E(window.rlBackdrop(g))}"></div>
       <div class="gd-crumb">${button('back','arrow-left',previous,'gd-link')}${icon('chevron-right',15)}
         ${E(g.system)}${icon('chevron-right',15)}<span>${E(g.label)}</span></div>
       <div class="gd-hero">
@@ -135,17 +133,11 @@ window.rlGame = (() => {
   }
   const thumb = img => img.src ? `<img alt="" src="${E(img.src)}">` : icon('image',30);
   function artwork(g) {
-    const preview = g.banner ? `<button type="button" class="gd-landscape" data-gd="zoom-banner" aria-label="Увеличить фон карточки"><img src="${E(banner(g))}" alt="">${icon('expand',18)}</button>` : '';
     return headline('Оформление',link('about','Источники')+button('upload','upload','Загрузить обложку PNG','gd-gold'),
       'Тема RetroArch меняет оформление только на Apple TV. Здесь показана карточка Retro Library.')+
       `<div class="gd-media">${media(g).map(imageBox).join('')}
         <figure><button type="button" class="gd-image gd-example" data-gd="zoom-card" aria-label="Увеличить карточку Retro Library">${window.rlArt(g)}</button>
           <figcaption>В Retro Library</figcaption></figure></div>
-        <div class="gd-box gd-wallpaper">${preview}
-          <div><h3>Фон карточки</h3><p>${g.banner?'Выбрано изображение для этой игры.':'Используется фон платформы.'}
-            Для карточки и главной страницы подойдёт широкое изображение PNG до 10 МБ.</p></div>
-          ${button('pick-banner','image',g.banner?'Заменить фон PNG':'Загрузить фон PNG','gd-tint')}
-        </div>
         <div class="gd-footer">${note('Ручную обложку сохраняем при повторном поиске. Формат PNG, до 10 МБ.')}${link('themes','Темы RetroArch')}</div>`;
   }
   function files(g) {
@@ -456,22 +448,6 @@ window.rlGame = (() => {
         coverGame=g;$('cover-input').click();break;
       case 'zoom-card':
         showDialog('В Retro Library',g.label,`<img class="gd-zoom" alt="" src="${E(window.rlCardURL(g))}">`);break;
-      case 'zoom-banner':
-        showDialog('Фон карточки',g.label,`<img class="gd-zoom" alt="" src="${E(banner(g))}">`);break;
-      case 'pick-banner': {
-        const input=document.createElement('input');
-        input.type='file';
-        input.accept='.png,image/png';
-        input.onchange=()=>{
-          if(current()?.path===g.path && input.files.length)run('save-banner',input);
-        };
-        input.click();
-        break;
-      }
-      case 'save-banner':
-        await upload(el.files[0],{kind:'banner',system:g.system,label:g.label});
-        toast('Фон карточки обновлён');
-        await refresh();break;
       case 'pick-png': $('gd-png').click();break;
       case 'save-png': {
         const file=el.files[0];
