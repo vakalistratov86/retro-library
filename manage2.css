@@ -173,6 +173,12 @@ body.rl-managed #playlist-issues button{color:var(--mg-amber);border-color:#ffcb
 .mg-columns>div{min-width:0}
 .mg-box{padding:26px 26px 13px}
 .mg-box+.mg-box{margin-top:22px}
+.mg-languages{margin-bottom:22px}
+.mg-languages .mg-box{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px;padding-bottom:24px}
+.mg-languages .mg-box h2{grid-column:1/-1;margin:0}
+.mg-languages .mg-box>small{grid-column:1/-1;color:var(--mg-dim);font-size:14px}
+.mg-languages .mg-box .mg-option{display:grid;gap:8px;align-content:space-between;min-height:0;padding:0;border:0}
+.mg-languages .mg-option>select{width:100%;margin:0}
 .mg-box p{font-size:15px;line-height:1.55;color:#bbc3cf}
 .mg-box h2{margin-bottom:10px}
 .mg-option,.mg-jump,.mg-pair{display:flex;align-items:center;width:100%;text-align:left;gap:17px}
@@ -395,6 +401,7 @@ body.rl-managed[data-view=themes]:has(#gallery.mg-inline[open]):not(:has(dialog:
  body.rl-managed #profiles-view .device{grid-template-columns:1fr auto}
 }
 @media(max-width:600px){
+ .mg-languages .mg-box{grid-template-columns:minmax(0,1fr);padding-bottom:18px}
  body.rl-managed #page-title{font-size:29px;overflow-wrap:anywhere}
  body.rl-managed #page-subtitle {font-size:14px}
  #mg-actions{gap:8px;max-width:100%}

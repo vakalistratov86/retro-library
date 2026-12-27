@@ -3,19 +3,34 @@
 [![CI](https://github.com/vakalistratov86/retro-library/actions/workflows/ci.yml/badge.svg)](https://github.com/vakalistratov86/retro-library/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A self-hosted library manager for **RetroArch on Apple TV**, designed for TrueNAS SCALE and Docker. Keep your collection on a NAS, choose what belongs in the Apple TV playlist, restore missing files, and make portable backups through a Russian-language web UI.
+A self-hosted library manager for **RetroArch on Apple TV**, designed for TrueNAS SCALE and Docker. Keep your collection on a NAS, choose what belongs in the Apple TV playlist, restore missing files, and make portable backups from an English or Russian web interface.
 
 **Local development build.** Version 2.0.0 is unpublished. The [quick start](#quick-start) below builds this checkout and uses disposable storage. Keep it separate from production data and your Apple TV. The [TrueNAS guide](docs/truenas.md) and its image tag refer to the 1.9.x series.
 
-**[Русская инструкция](docs/README.ru.md)** · [Save sync guide in Russian](docs/saves.ru.md) · [Backup and recovery](docs/backup-recovery.md) · [Security](SECURITY.md)
+**English** · [Русский](docs/README.ru.md) · [Language settings](#language-settings) · [Quick start](#quick-start)
 
-Earlier versions include [stable 1.9.0](https://github.com/vakalistratov86/retro-library/releases/tag/v1.9.0) and [candidate 1.9.1-rc.1](https://github.com/vakalistratov86/retro-library/releases/tag/v1.9.1-rc.1). See [changes](CHANGELOG.md) and [release verification](docs/releases.md).
+[TrueNAS](docs/truenas.md) · [Profiles and themes](docs/profiles.md) · [Save sync](docs/saves.md) · [Backup and recovery](docs/backup-recovery.md) · [Release verification](docs/releases.md) · [Security](SECURITY.md)
+
+Earlier versions include [stable 1.9.0](https://github.com/vakalistratov86/retro-library/releases/tag/v1.9.0) and [candidate 1.9.1-rc.1](https://github.com/vakalistratov86/retro-library/releases/tag/v1.9.1-rc.1). See the [changelog](CHANGELOG.md).
+
+![Retro Library home with a sample collection](docs/screenshots/home-en.jpg)
 
 ## What's new in 2.0
 
-- Start on **Главная** or browse **Библиотека** as a grid or a list. Search, filter, mark favorites and select games in bulk. Open a game to edit its details, view artwork, inspect files or review its history.
-- Open **Управление** for transfer progress, BIOS and file checks, profiles, themes, archives, the operation log and preferences.
-- On a game page, **Сохранения** lists in-game saves and RetroArch states by slot. See [how progress moves between devices](#save-synchronization).
+- Start on **Home** or browse **Library** as a grid or a list. Search, filter, mark favorites and select games in bulk. Open a game to edit its details, view artwork, inspect files or review its history.
+- Open **Manage** for transfer progress, BIOS and file checks, profiles, themes, archives, the operation log and preferences.
+- On a game page, **Saves** lists in-game saves and RetroArch states by slot. See [how progress moves between devices](#save-synchronization).
+
+## Language settings
+
+Open **Manage → Settings → Language**. Each browser stores its own choices. Changes take effect immediately.
+
+- **Interface language** controls menus, notices, dates and numbers. Choose **English**, **Russian** or **Automatic**. Automatic mode uses the first supported language in your browser’s list and falls back to English.
+- **Game description language** controls the game details you see. **Automatic** follows the interface. For example, choose **English** for the interface and **Russian** for descriptions. If a translation is unavailable, the original details remain visible.
+
+The editor shows the original metadata so you can change it deliberately. Switching languages leaves playlist labels, filenames, saves and the language of RetroArch on Apple TV unchanged.
+
+![Interface and game description language settings](docs/screenshots/settings-en.jpg)
 
 ## RetroArch themes
 
@@ -23,7 +38,7 @@ Selecting a theme changes RetroArch on Apple TV only. On the home page, every ga
 
 [Standalone themes 2.3.0](https://github.com/vakalistratov86/retroarch-themes/releases/tag/v2.3.0) · [Offline catalog ZIP](https://github.com/vakalistratov86/retroarch-themes/releases/download/v2.3.0/theme-store.zip)
 
-**Six XMB themes.** Open **Управление → Темы RetroArch** to preview a theme, filter by style and save favorites. [After Credits](https://github.com/vakalistratov86/retroarch-themes/tree/main/after-credits) installs a different background for each playlist. XMB changes the scene as you switch systems. After upgrading, refresh the catalog, select the theme and choose **Проверить файлы** to update an existing installation. Fully close and reopen RetroArch after verification.
+**Six XMB themes.** Open **Manage → RetroArch themes** to preview a theme, filter by style and save favorites. [After Credits](https://github.com/vakalistratov86/retroarch-themes/tree/main/after-credits) installs a different background for each playlist. XMB changes the scene as you switch systems. After upgrading, refresh the catalog, select the theme and choose **Verify files** to update an existing installation. Fully close and reopen RetroArch after verification.
 
 Each pack includes a Cyrillic font, 232 icons and five media templates. The NAS can transfer finished PNGs or compose cards locally using data from the selected pack. Use **Start** for fullscreen, then **Search** (RetroPad X) to cycle the views.
 
@@ -76,31 +91,31 @@ docker run --rm --read-only -p 127.0.0.1:30808:8080 \
   retro-library:2.0.0-dev
 ```
 
-Use **Библиотека → Добавить игру** to upload test data. The device will appear offline. For a persistent test, use separate copies of the directories and a disposable RetroArch test endpoint. Compose reads `.env` and mounts `LIBRARY_PATH` at `/library` and `STATE_PATH` at `/state`. Set `PUID` and `PGID` to match their owner.
+Use **Library → Add game** to upload test data. The device will appear offline. For a persistent test, use separate copies of the directories and a disposable RetroArch test endpoint. Compose reads `.env` and mounts `LIBRARY_PATH` at `/library` and `STATE_PATH` at `/state`. Set `PUID` and `PGID` to match their owner.
 
 For PlayStation, select BIN and CUE together: the uploader sends tracks first and checks CUE references. CHD, ISO, PBP and M3U are also supported. RAR/7z must be extracted before uploading. DOS uses `.dosz` or `.zip`. Known `scph5500/5501/5502.bin` images are checked against their expected MD5 values.
 
 ## Save synchronization
 
-With automatic checks enabled, Retro Library periodically checks selected games on the configured device. A game’s **На Apple TV** switch controls playlist membership and recovery. Closing a game back to the RetroArch menu lets the core finish writing its files. The service needs the RetroArch file server to remain available.
+With automatic checks enabled, Retro Library periodically checks selected games on the configured device. A game’s **On Apple TV** switch controls playlist membership and recovery. Closing a game back to the RetroArch menu lets the core finish writing its files. The service needs the RetroArch file server to remain available.
 
 - **Apple TV → NAS** imports supported saves and states with a clear match to a selected game. When progress advances on the device, the NAS keeps previous versions.
-- **NAS → Apple TV** restores missing, compatible slots for selected games alongside the game files. A conflict requires an explicit choice under **Сохранения → Сравнить**. Save states also depend on the core and the configured RetroArch build.
-- In **Управление → Настройки**, control each direction separately with `pull_saves` and `push_saves`. Turn off **Автоматическая проверка** (`auto=false`) to stop scheduled passes. **Синхронизировать** still starts a manual pass. This setting leaves manual actions and provider preferences independent.
+- **NAS → Apple TV** restores missing, compatible slots for selected games alongside the game files. If the two copies conflict, open **Saves → Compare** and choose the version to keep on both devices. Review the destination before selecting **Confirm replacement**. Earlier versions are available under **Saves → Version history**. Save states also depend on the core and the configured RetroArch build.
+- In **Manage → Settings**, control each direction separately with `pull_saves` and `push_saves`. Turn off **Automatic checks** (`auto=false`) to stop scheduled passes. **Sync now** still starts a manual pass. This setting leaves manual actions and provider preferences independent.
 
-The first startup can import matching slots from the latest pre-2.0 capture. Versions in `/state/save-v2/` have no automatic expiry. Plan for storage growth and keep verified backups. See the [save guide](docs/saves.ru.md) for matching rules, conflicts and recovery, and [backup and recovery](docs/backup-recovery.md) for restoring a complete archive.
+The first startup can import matching slots from the latest pre-2.0 capture. Versions in `/state/save-v2/` have no automatic expiry. Plan for storage growth and keep verified backups. See the [save guide](docs/saves.md) for matching rules, conflicts and recovery, and [backup and recovery](docs/backup-recovery.md) for restoring a complete archive.
 
 ## Reading the recovery panel
 
-**Комплекты игр на ТВ** counts selected games whose ROM and required disc files are present. A multi-disc M3U entry counts as one game, including its CUE sheets and tracks. Missing artwork does not reduce this count. A complete file set does not guarantee an installed core or a current playlist. For existing ECWolf entries the service includes the relevant data files and shared `system/ecwolf.pk3`. Incomplete local sets hold back playlist publication. The browser uploader still accepts DOS archives only.
+**Game sets on TV** counts selected games whose ROM and required disc files are present. A multi-disc M3U entry counts as one game, including its CUE sheets and tracks. Missing artwork does not reduce this count. A complete file set does not guarantee an installed core or a current playlist. For existing ECWolf entries the service includes the relevant data files and shared `system/ecwolf.pk3`. Incomplete local sets hold back playlist publication. The browser uploader still accepts DOS archives only.
 
-For a fresh comparison open **BIOS и файлы → Глубокая проверка** or use **Проверить файлы игры по SHA-256** in a selected game's card. These checks read device files without publishing any changes. A single-game check includes its system playlist, linked artwork, dependencies and eligible local save slots. A full pass covers the sync plan, including system files. Big disc images can take time. Regular scans hash playlists and check small game files and BIOS up to 8 MiB with a one-hour cache. Large files and artwork can initially show a size-only match. Local file changes trigger rechecking. A previous digest and its time document the last verification.
+For a fresh comparison open **Manage → BIOS & files → Deep check** or open a selected game and choose **Files → Verify game files with SHA-256**. These checks read device files without publishing any changes. A single-game check includes its system playlist, linked artwork, dependencies and eligible local save slots. A full pass covers the sync plan, including system files. Big disc images can take time. Regular scans hash playlists and check small game files and BIOS up to 8 MiB with a one-hour cache. Large files and artwork can initially show a size-only match. Local file changes trigger rechecking. A previous digest and its time document the last verification.
 
-To resolve a conflicting managed playlist, open **BIOS и файлы → Сравнить версии**. Review the changes, then either leave the device untouched or confirm **Заменить на Apple TV**. The previous file is copied to `state/playlist-history/`. A changed playlist or incomplete game set requires a new comparison.
+To resolve a conflicting managed playlist, open **Manage → BIOS & files → Compare versions**. Review the changes, then either leave the device untouched or confirm **Replace on Apple TV**. The previous file is copied to `state/playlist-history/`. A changed playlist or incomplete game set requires a new comparison.
 
-**Файлы на Apple TV** covers the device sync plan. It includes game files, images, BIOS, save slots and playlists. Shared files count once. The queue includes the file in progress and pending playlist updates. Conflicts are reported separately and remain protected.
+**Files on Apple TV** covers the device sync plan. It includes game files, images, BIOS, save slots and playlists. Shared files count once. The queue includes the file in progress and pending playlist updates. Conflicts are reported separately and remain protected.
 
-The browser polls `GET /api/progress` once per second while visible. **Передача** measures upload bytes. **Проверка файла** starts a separate percentage for reading the staged file back from Apple TV. A new file counts as present only after verification and the final move. The queue estimate includes both directions and observed per-file overhead. Speed and time are estimates and disappear when progress stalls. Reopen RetroArch after a disconnect. The next scan checks the device again and retries incomplete files from the beginning.
+The browser polls `GET /api/progress` once per second while visible. **Transferring** measures upload bytes. **Verifying file** starts a separate percentage for reading the staged file back from Apple TV. A new file counts as present only after verification and the final move. The queue estimate includes both directions and observed per-file overhead. Speed and time are estimates and disappear when progress stalls. Reopen RetroArch after a disconnect. The next scan checks the device again and retries incomplete files from the beginning.
 
 ## Configuration
 
@@ -117,7 +132,7 @@ The browser polls `GET /api/progress` once per second while visible. **Пере�
 | `METADATA_ENABLED` | `true` | Background lookup for newly uploaded/unprocessed games |
 | `THEME_CATALOG_ONLINE` | `true` | Allow GitHub requests for themes when no local catalog is present |
 
-UI preferences persist in `/state/preferences.json`. The container can disable online metadata and theme requests even when their UI switches were previously enabled. The Python process also accepts `LIBRARY_ROOT`, `STATE_ROOT`, `PORT` and `BACKUP_DESTINATIONS`. See [direct backup destinations](docs/backup-recovery.md#direct-nas-drive-destinations).
+The service stores sync and provider preferences in `/state/preferences.json`. [Language preferences](#language-settings) stay in the browser. The container can disable online metadata and theme requests even when their UI switches were previously enabled. The Python process also accepts `LIBRARY_ROOT`, `STATE_ROOT`, `PORT` and `BACKUP_DESTINATIONS`. See [direct backup destinations](docs/backup-recovery.md#direct-nas-drive-destinations).
 
 ## Metadata and privacy
 
@@ -129,11 +144,11 @@ When an article is unavailable, an exact Wikidata title/alias search can resolve
 
 Incomplete cards are marked as such, list missing fields and show the next automatic attempt. Missing facts are retried after seven days (matching cache expiry); transient failures use exponential backoff from one hour to one day. The worker checks due retries every minute, persists schedules across restarts and preserves manual matches. Provider data can still be incomplete: the service reports gaps rather than inventing values.
 
-Uncertain matches remain **Уточните игру** rather than receiving a guessed cover. Open a card to select a candidate or retry. Translations, hacks, homebrew and unusually named files may need manual matching. Provider outages/rate limits do not block ROM upload or normal recovery. Existing information and covers are retained.
+For a game marked **Confirm the game**, open **Edit** and select a candidate with **Use this match** or choose **Retry metadata search**. Translations, hacks, homebrew and unusually named files may need manual matching. Provider outages/rate limits do not block ROM upload or normal recovery. Existing information and covers are retained.
 
 Artwork follows RetroArch's `thumbnails/<playlist>/Named_Boxarts|Named_Snaps|Named_Titles/<label>.png` layout. The service decodes source images with Pillow and writes PNG. Canonical playlist labels and artwork filenames are updated together. ROM filenames and save paths stay unchanged; existing custom artwork is preserved.
 
-Use **Оформление → Загрузить обложку PNG** to replace a game’s cover. Title screens and screenshots remain available. The UI ignores legacy files in `Named_Banners`. Backups retain them, and sync excludes them from Apple TV.
+Use **Artwork → Upload PNG cover** to replace a game’s cover. Title screens and screenshots remain available. The UI ignores legacy files in `Named_Banners`. Backups retain them, and sync excludes them from Apple TV.
 
 The UI bundles [Lucide and Feather icons](LICENSE-lucide.txt) under ISC and MIT, plus [Golos Text](fonts/golos-text-OFL.txt) and [Manrope](fonts/manrope-OFL.txt) under the SIL Open Font License 1.1. See [NOTICE](NOTICE) for third-party rights and attribution. Wikipedia text retains a source link and CC BY-SA 4.0 attribution in the UI; it may be shortened. The project's MIT license applies to project code, not downloaded content.
 
@@ -146,6 +161,7 @@ python -m venv .venv
 # Activate the environment for your shell, then:
 python -m pip install -r requirements.txt
 python -m unittest -v
+node --check i18n.js
 node --check app.js
 node --check library.js
 node --check verification.js

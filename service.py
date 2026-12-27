@@ -37,6 +37,18 @@ recovery = None
 ROOT = Path(os.getenv('LIBRARY_ROOT', '/library'))
 STATE = Path(os.getenv('STATE_ROOT', '/state'))
 APP = Path(__file__).parent
+LOCALES = ('messages', 'interface', 'games', 'manage')
+
+
+def language_script():
+    # Fixed application assets only. Load the complete vocabulary in one
+    # deferred script, before any view initializes or the first API call runs.
+    dictionaries = {name: json.loads((APP / 'locales' / (name + '.json')).read_text('utf-8'))
+                    for name in LOCALES}
+    data = json.dumps(dictionaries, ensure_ascii=False, separators=(',', ':'))
+    return b'window.retroStrings=' + data.encode('utf-8') + b';\n' + (APP / 'i18n.js').read_bytes()
+
+
 VERSION = (APP / 'VERSION.txt').read_text('ascii').strip()
 TARGET = os.getenv('APPLE_TV_HOST', '127.0.0.1')
 INTERVAL = int(os.getenv('SYNC_INTERVAL', '60'))
@@ -593,6 +605,10 @@ def backup_files():
     for p in APP.iterdir():
         if p.is_file() and (p.suffix in ('.py', '.html', '.js', '.css', '.json', '.txt', '.md', '.yaml', '.svg') or p.name == 'Dockerfile'):
             files.append((p, 'service/' + p.name))
+    for name in LOCALES:
+        p = APP / 'locales' / (name + '.json')
+        if p.is_file() and not p.is_symlink():
+            files.append((p, 'service/locales/' + p.name))
     for p in (APP / 'fonts').glob('*'):
         if p.is_file() and not p.is_symlink() and p.suffix in ('.woff2', '.txt'):
             files.append((p, 'service/fonts/' + p.name))
@@ -1081,6 +1097,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_file(safe_path(ROOT, rel))
             elif re.fullmatch(r'/fonts/(manrope|golos-text)-(latin|cyrillic)\.woff2', parsed.path):
                 self.send_bytes(200, (APP / parsed.path[1:]).read_bytes(), 'font/woff2')
+            elif parsed.path == '/i18n.js':
+                self.send_bytes(200, language_script(), 'text/javascript; charset=utf-8')
             elif parsed.path in ('/', '/Hybrid.svg', '/icons.js', '/manage2.js', '/manage2.css',
                                  '/game2.js', '/game2.css', '/library2.css', '/app.js', '/library.js', '/verification.js', '/style.css', '/platforms.css', '/profiles.js', '/profiles.css', '/gallery.js', '/gallery.css'):
                 p = APP / ('index.html' if parsed.path == '/' else parsed.path[1:])
@@ -1155,7 +1173,7 @@ class Handler(BaseHTTPRequestHandler):
                 chosen = body.get('chosen')
                 if chosen is not None and (not isinstance(chosen, str) or len(chosen) > 300):
                     raise ValueError('Недопустимое название')
-                metadata_manager.enqueue(path, chosen)
+                metadata_manager.enqueue(path, chosen, explicit=True)
                 self.json({'ok': True}, 202)
             elif parsed.path == '/api/backup':
                 if backup_lock.locked():

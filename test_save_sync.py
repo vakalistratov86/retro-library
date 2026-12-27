@@ -216,6 +216,24 @@ class ProgressTests(unittest.TestCase):
         self.sync()
         self.assertNotIn(self.state, self.tv)
 
+    def test_metadata_languages_stay_out_of_playlists_and_preserve_manual_edits(self):
+        record = {'title': 'Foo', 'genre': 'Экшен', 'description': {'text': 'Описание'},
+                  'translations': {'en': {'description': {'language': 'en', 'text': 'Details'}}}}
+        path = s.STATE / 'metadata.json'
+        s.atomic_json(path, {self.path: record})
+        before = {p: p.read_bytes() for p in (s.ROOT / 'playlists').glob('*.lpl')}
+        item = s.state_snapshot()['games'][0]
+        self.assertEqual(item['metadata']['translations']['en']['genre'], 'Action')
+        self.assertEqual(s.read_json(path, {})[self.path], record)
+        self.assertEqual(before, {p: p.read_bytes() for p in before})
+        library_v2.edit(s, {'path': self.path, 'label': item['label'], 'year': 1991})
+        en = s.state_snapshot()['games'][0]['metadata']['translations']['en']
+        self.assertEqual(en['description']['text'], 'Details')
+        library_v2.edit(s, {'path': self.path, 'label': item['label'], 'description': 'Custom'})
+        edited = s.state_snapshot()['games'][0]['metadata']
+        self.assertEqual(edited['description']['text'], 'Custom')
+        self.assertNotIn('description', edited['translations']['en'])
+
     def test_manual_card_edit_keeps_save_binding_and_renames_art(self):
         self.tv[self.state] = b'level'
         art = library_v2.art_paths(s, s.catalog()[0])[0]

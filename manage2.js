@@ -4,6 +4,8 @@
 window.managedUI = (() => {
   const icon = (name, size = 20) => window.rlIcon(name, size);
   const esc = escapeHTML;
+  const t=(key,values)=>window.RL.t(key,values);
+  const msg=value=>window.RL.msg(value??'');
   const main = document.querySelector('main');
   const bar = $('page-title').closest('header');
   const find = (css, root = main) => root.querySelector(css);
@@ -22,18 +24,18 @@ window.managedUI = (() => {
   const nav = Object.keys(pages).filter(k => !['connection','general'].includes(k));
   const next = icon('chevron-right',17);
   const ctl = (action, name, text, primary=false) =>
-    '<button type="button" class="'+(primary?'primary':'secondary')+'" data-m-action="'+action+'">'+icon(name,18)+text+'</button>';
+    '<button type="button" class="'+(primary?'primary':'secondary')+'" data-m-action="'+action+'">'+icon(name,18)+esc(t(text))+'</button>';
   const badge = n => '<span class="mg-icon">'+icon(n,22)+'</span>';
-  const rows = (items) => items.map(([k,v])=>'<div class="mg-pair"><span>'+esc(k)+'</span><b>'+esc(v||'—')+'</b></div>').join('');
+  const rows = (items) => items.map(([k,v])=>'<div class="mg-pair"><span>'+esc(t(k))+'</span><b>'+esc(v||'—')+'</b></div>').join('');
   const jump = (to,name,title,sub,id='') => '<button class="mg-jump" data-m-action="'+to+'">'+icon(name,21)+
-     '<span><b>'+esc(title)+'</b><small'+(id?' id="'+id+'"':'')+'>'+esc(sub)+'</small></span>'+next+'</button>';
+     '<span><b>'+esc(t(title))+'</b><small'+(id?' id="'+id+'"':'')+'>'+esc(t(sub))+'</small></span>'+next+'</button>';
   const formKeys = ['settings','general'];
   const drafts = {settings:{},general:{}};
   let active='', saving=false, galleryLoaded=false, expandedSaves=false;
-  main.insertAdjacentHTML('afterbegin','<section id="mg-side" aria-label="Управление" hidden>'+
-    '<p>Управление</p><nav aria-label="Разделы управления">'+nav.map(k=>
-      '<button data-m-action="'+k+'">'+icon(pages[k][0])+pages[k][1]+'</button>').join('')+'</nav>'+
-    '<button class="mg-scene" data-m-action="themes"><img alt="" hidden><span>Тема на Apple TV</span><strong id="mg-theme">Открыть каталог</strong>'+next+'</button></section>');
+  main.insertAdjacentHTML('afterbegin','<section id="mg-side" hidden>'+
+    '<p></p><nav>'+nav.map(k=>
+      '<button data-m-action="'+k+'">'+icon(pages[k][0])+'<span></span></button>').join('')+'</nav>'+
+    '<button class="mg-scene" data-m-action="themes"><img alt="" hidden><span></span><strong id="mg-theme"></strong>'+next+'</button></section>');
   bar.insertAdjacentHTML('beforeend','<div id="mg-actions" hidden></div>');
   for(const key of ['sync','settings','connection','general']) {
     if(!$(key+'-view')) $('library-view').insertAdjacentHTML('beforebegin','<section id="'+key+'-view" class="view" hidden></section>');
@@ -60,10 +62,10 @@ window.managedUI = (() => {
   let tvReport={}, reportKey='', reportId=0;
   function applyThemePreview(report=tvReport){
     tvReport=report;
-    const label=report.name||'Открыть каталог';
+    const label=report.name?msg(report.name):t('Открыть каталог');
     $('mg-theme').textContent=label;
     if($('mg-settings-theme'))$('mg-settings-theme').textContent=label;
-    if($('mg-settings-profile'))$('mg-settings-profile').textContent=report.profile||'Открыть профили';
+    if($('mg-settings-profile'))$('mg-settings-profile').textContent=report.profile?msg(report.profile):t('Открыть профили');
     if(active)picture(find('.mg-scene img'),[report.preview]);
   }
   function refreshSummary(s){
@@ -86,16 +88,17 @@ window.managedUI = (() => {
   core.innerHTML='<div class="mg-transfer-art"><img alt="" id="mg-scene-bg" hidden><img alt="" id="mg-scene-card" hidden>'+
     '<div><div class="mg-dir">'+icon('arrow-right-left',16)+'<span id="mg-direction"></span></div><strong id="mg-scene-title"></strong><small id="mg-scene-sub"></small></div></div>';
   core.append(find('.transfer-top',transfer),find('.transfer-main',transfer));
-  core.insertAdjacentHTML('beforeend','<div class="mg-steps">'+['Сверка файлов','Передача','Проверка','Плейлисты'].map((s,j)=>
-    '<span><em>'+(j+1)+'</em>'+s+'</span>').join('')+'</div><div id="mg-status"></div>');
+  const phaseNames=['Сверка файлов','Передача','Проверка','Плейлисты'];
+  core.insertAdjacentHTML('beforeend','<div class="mg-steps">'+phaseNames.map((s,j)=>
+    '<span><em>'+(j+1)+'</em> </span>').join('')+'</div><div id="mg-status"></div>');
   transfer.prepend(core);
   const qb=find('.queue-body',transfer);
   if(!$('queue-saves')) {
-    $('queue-system').parentElement.insertAdjacentHTML('beforebegin','<div>'+icon('save')+'<span>Сохранения</span><b id="queue-saves">—</b></div>');
+    $('queue-system').parentElement.insertAdjacentHTML('beforebegin','<div>'+icon('save')+'<span></span><b id="queue-saves">—</b></div>');
   }
-  qb.insertAdjacentHTML('beforeend','<button class="mg-text" data-m-action="activity">Журнал операций '+icon('arrow-right',17)+'</button>');
+  qb.insertAdjacentHTML('beforeend','<button class="mg-text" data-m-action="activity"><span></span> '+icon('arrow-right',17)+'</button>');
   transfer.insertAdjacentHTML('beforeend','<div class="mg-save-area"><div class="mg-save-summary">'+badge('save')+
-     '<div><h3>Сохранения</h3><span id="mg-save-state"></span></div><button class="mg-text" data-m-action="settings" id="mg-to-saves"></button></div>'+
+     '<div><h3></h3><span id="mg-save-state"></span></div><button class="mg-text" data-m-action="settings" id="mg-to-saves"></button></div>'+
      '<div id="mg-conflicts" hidden></div></div><button class="mg-sync-policy" data-m-action="settings">'+badge('timer')+
      '<span><b id="mg-policy-title"></b><small id="mg-policy-sub"></small></span>'+next+'</button>');
   const transferHeading={offline:'Нет подключения',scanning:'Проверяем файлы',blocked:'Требуется внимание',done:'Синхронизация'};
@@ -109,17 +112,17 @@ window.managedUI = (() => {
     const ready=s.games.filter(g=>g.save_count&&!issue(g));
     const visible=expandedSaves?tasks.concat(ready):tasks;
     const affected=visible.map(g=>'<button data-m-game="'+esc(g.path)+'"><span>'+esc(g.label)+' · '+esc(g.system)+'</span>'+
-      '<small'+(issue(g)?'':' class="mg-ready"')+'>'+esc(g.save_conflicts?'Конфликтов: '+g.save_conflicts:g.save_warning||fileCount(g.save_count))+'</small>'+next+'</button>').join('');
-    const warnings=(summary.errors||[]).map(e=>'<p>'+esc(e.message||e.error||e)+'</p>').join('');
+      '<small'+(issue(g)?'':' class="mg-ready"')+'>'+esc(g.save_conflicts?t('Конфликтов: {count}',{count:g.save_conflicts}):g.save_warning?msg(g.save_warning):fileCount(g.save_count))+'</small>'+next+'</button>').join('');
+    const warnings=(summary.errors||[]).map(e=>'<p>'+esc(msg(e.message||e.error||e))+'</p>').join('');
     const box=$('mg-conflicts'), html=affected+warnings;
     if(saveStats.last!==html){saveStats.last=html;box.innerHTML=html}
     box.hidden=!html;
     const note=[];
-    if(summary.conflicts)note.push('Отличаются: '+summary.conflicts);
-    if(summary.pending)note.push('Ожидают: '+summary.pending);
-    if(summary.pulled)note.push('На NAS: +'+summary.pulled);
-    if(summary.sent)note.push('На Apple TV: +'+summary.sent);
-    if(!note.length)note.push(summary.checked?'Проверка '+date(summary.checked):'Нет данных о последней проверке');
+    if(summary.conflicts)note.push(t('Отличаются: {count}',{count:summary.conflicts}));
+    if(summary.pending)note.push(t('Ожидают: {count}',{count:summary.pending}));
+    if(summary.pulled)note.push(t('На NAS: +{count}',{count:summary.pulled}));
+    if(summary.sent)note.push(t('На Apple TV: +{count}',{count:summary.sent}));
+    if(!note.length)note.push(summary.checked?t('Проверка {date}',{date:date(summary.checked)}):t('Нет данных о последней проверке'));
     if(summary.total!=null)note.unshift(fileCount(summary.total));
     $('mg-save-state').textContent=note.join(' · ');
     const b=$('mg-to-saves');
@@ -128,14 +131,14 @@ window.managedUI = (() => {
     if(ready.length&&ready.length+tasks.length>1){
       b.dataset.mAction='show-saves';
       b.setAttribute('aria-expanded',String(expandedSaves));
-      b.innerHTML=(expandedSaves?'Свернуть':'Все игры')+icon('arrow-right',17);
+      b.innerHTML=(expandedSaves?t('Свернуть'):t('Все игры'))+icon('arrow-right',17);
     }else if(tasks.length+ready.length===1){
       b.dataset.mGame=(tasks[0]||ready[0]).path;
       delete b.dataset.mAction;
-      b.innerHTML=(tasks.length?'Проверить':'К слотам')+icon('arrow-right',17);
+      b.innerHTML=(tasks.length?t('Проверить'):t('К слотам'))+icon('arrow-right',17);
     }else{
       b.dataset.mAction='settings';
-      b.innerHTML='Настройки'+icon('arrow-right',17);
+      b.innerHTML=t('Настройки')+icon('arrow-right',17);
     }
   }
   function progress(s){
@@ -153,20 +156,20 @@ window.managedUI = (() => {
       picture($('mg-scene-bg'),[banner(scene)]);
       gameArtwork($('mg-scene-card'),g);
     }
-    $('mg-direction').textContent=step==='offline'?'Ожидание подключения':cur?.direction==='pull'?'Apple TV → NAS':running?'NAS → Apple TV':'NAS ↔ Apple TV';
-    $('mg-scene-title').textContent=g?.label||transferHeading[step]||$('current-game').textContent||'Apple TV';
-    $('mg-scene-sub').textContent=g?g.system+' · '+(g.save_count?fileCount(g.save_count)+' сохранений':'Файлы игры'):
-      s.online?'RetroArch доступен':s.online===false?'Откройте RetroArch на Apple TV':'Проверяем соединение';
-    $('mg-status').textContent=step==='offline'?'Оставьте RetroArch открытым в главном меню.'+
-      (s.settings?.auto===false?' Нажмите «Синхронизировать», чтобы повторить проверку.':' После подключения сервис заново проверит файлы.'):
-      step==='done'&&s.last_success?'Последняя успешная сверка · '+date(s.last_success):'';
+    $('mg-direction').textContent=step==='offline'?t('Ожидание подключения'):cur?.direction==='pull'?'Apple TV → NAS':running?'NAS → Apple TV':'NAS ↔ Apple TV';
+    $('mg-scene-title').textContent=g?.label||(transferHeading[step]&&t(transferHeading[step]))||$('current-game').textContent||'Apple TV';
+    $('mg-scene-sub').textContent=g?g.system+' · '+(g.save_count?t('Сохранения · {files}',{files:fileCount(g.save_count)}):t('Файлы игры')):
+      s.online?t('RetroArch доступен'):s.online===false?t('Откройте RetroArch на Apple TV'):t('Проверяем соединение');
+    $('mg-status').textContent=step==='offline'?t('Оставьте RetroArch открытым в главном меню.')+' '+
+      (s.settings?.auto===false?t('Нажмите «Синхронизировать», чтобы повторить проверку.'):t('После подключения сервис заново проверит файлы.')):
+      step==='done'&&s.last_success?t('Последняя успешная сверка · {date}',{date:date(s.last_success)}):'';
     const phase=step==='done'?4:step==='scanning'?0:cur?.path?.startsWith('playlists/')?3:step==='verify'?2:running?1:-1;
     all('.mg-steps span').forEach((item,n)=>{
       item.classList.toggle('mg-now',phase===n);
       item.classList.toggle('mg-done',phase>n);
     });
-    $('mg-policy-title').textContent=s.settings?.auto===false?'Ручная синхронизация':'Автосинхронизация';
-    $('mg-policy-sub').textContent=s.settings?.auto===false?'Изменить настройки':'Интервал проверки · '+(s.settings?.interval||s.interval)+' с';
+    $('mg-policy-title').textContent=s.settings?.auto===false?t('Ручная синхронизация'):t('Автосинхронизация');
+    $('mg-policy-sub').textContent=s.settings?.auto===false?t('Изменить настройки'):t('Интервал проверки · {seconds} с',{seconds:s.settings?.interval||s.interval});
     if(p?.queue?.saves==null)$('queue-saves').textContent=p?0:'—';
     saveStats(s);
   }
@@ -186,8 +189,8 @@ window.managedUI = (() => {
     ],
     general:[
       ['Интерфейс Retro Library',[
-        ['remember_view','layout-grid','Вид библиотеки','Запоминать последний режим отображения на этом устройстве.'],
-        [null,'clock','Язык и формат времени','Русский интерфейс, 24-часовой формат.','ru-RU']
+        ['remember_view','layout-grid','Вид библиотеки','Запоминать последний режим отображения на этом устройстве.']
+
       ]],
       ['Источники и каталог',[
         ['metadata','image','Метаданные и изображения','Поиск через Libretro, Wikipedia и Wikidata после загрузки.'],
@@ -195,15 +198,30 @@ window.managedUI = (() => {
       ]]
     ]
   };
+  // Language preferences are local, immediate controls, separate from the server form.
+  function languageControls(){
+    const options=[['auto','Автоматически'],['ru','Русский'],['en','Английский']];
+    const picker=(id,label,pref)=>'<label class="mg-option" for="'+id+'"><span><b>'+esc(t(label))+'</b></span>'+
+      '<select id="'+id+'">'+options.map(([value,name])=>'<option value="'+value+'"'+(pref===value?' selected':'')+'>'+
+        esc(t(name))+'</option>').join('')+'</select></label>';
+    return '<div class="mg-languages">'+card('Язык',
+      picker('mg-ui-language','Язык интерфейса',window.RL.preference)+
+      picker('mg-metadata-language','Язык описаний игр',window.RL.metadataPreference)+
+      '<small>'+esc(t('Настройки языка применяются сразу в этом браузере.'))+'</small>')+'</div>';
+  }
+  main.addEventListener('change',({target})=>{
+    if(target.id==='mg-ui-language')window.RL.setLanguage(target.value);
+    if(target.id==='mg-metadata-language')window.RL.setMetadataLanguage(target.value);
+  });
   function settingRow([key,ico,title,help,value]){
     const tag=key?'label':'div';
-    const ctrl=!key?'<strong>'+value+'</strong>':key==='interval'?
-     '<span class="mg-seconds"><input name="interval" required type="number" step="1" min="15" max="3600" aria-label="Интервал проверки, секунд"> c</span>':
+    const ctrl=!key?'<strong>'+esc(t(value))+'</strong>':key==='interval'?
+     '<span class="mg-seconds"><input name="interval" required type="number" step="1" min="15" max="3600" aria-label="'+esc(t('Интервал проверки, секунд'))+'"> '+esc(t('с'))+'</span>':
      '<input type="checkbox" name="'+key+'" class="mg-toggle" role="switch">';
-    return '<'+tag+' class="mg-option">'+icon(ico,21)+'<span><b>'+title+'</b><small>'+help+'</small></span>'+ctrl+'</'+tag+'>';
+    return '<'+tag+' class="mg-option">'+icon(ico,21)+'<span><b>'+esc(t(title))+'</b><small>'+esc(t(help))+'</small></span>'+ctrl+'</'+tag+'>';
   }
   function card(title,content){
-    return '<article class="mg-box"><h2>'+esc(title)+'</h2>'+content+'</article>';
+    return '<article class="mg-box"><h2>'+esc(t(title))+'</h2>'+content+'</article>';
   }
   function deviceCard(){
     return '<article class="mg-box mg-device-widget"><div class="mg-image"><img hidden alt=""><div><h2>Apple TV</h2><span class="mg-connected"></span></div><p></p></div>'+
@@ -217,10 +235,10 @@ window.managedUI = (() => {
     const widget=find('.mg-device-widget');
     if(!widget)return;
     const label=find('.mg-connected',widget);
-    label.textContent=s.online?'На связи':s.online===false?'Нет связи':'Проверяем';
+    label.textContent=s.online?t('На связи'):s.online===false?t('Нет связи'):t('Проверяем');
     label.classList.toggle('mg-online',!!s.online);
-    const build=s.build&&s.build!=='unknown'?s.build.replace(/^app-store-/,'App Store · '):'Сборка не задана';
-    find('.mg-image p',widget).textContent=active==='connection'?'Последняя проверка · '+date(s.checked):'RetroArch · '+build;
+    const build=s.build&&s.build!=='unknown'?s.build.replace(/^app-store-/,'App Store · '):t('Сборка не задана');
+    find('.mg-image p',widget).textContent=active==='connection'?t('Последняя проверка · {date}',{date:date(s.checked)}):'RetroArch · '+build;
   }
   function prepareSettings(name){
     const root=$(name+'-view');
@@ -229,10 +247,10 @@ window.managedUI = (() => {
     const conn=name==='connection';
     const config=state.settings||{};
     const left=conn?
-      card('Параметры устройства',rows([['Адрес в локальной сети',state.target],['Сборка RetroArch',state.build&&state.build!=='unknown'?state.build.replace(/^app-store-/,'App Store · '):'Не указана'],['Файловый сервер','HTTP · порт 80'],['Файловый доступ','WebDAV · порт 8080']])+
-        '<p>Адрес и сборка задаются в параметрах приложения TrueNAS. Для проверки оставьте RetroArch открытым в главном меню.</p>')+
+      card('Параметры устройства',rows([['Адрес в локальной сети',state.target],['Сборка RetroArch',state.build&&state.build!=='unknown'?state.build.replace(/^app-store-/,'App Store · '):t('Не указана')],['Файловый сервер',t('HTTP · порт 80')],['Файловый доступ',t('WebDAV · порт 8080')]])+
+        '<p>'+esc(t('Адрес и сборка задаются в параметрах приложения TrueNAS. Для проверки оставьте RetroArch открытым в главном меню.'))+'</p>')+
       card('Библиотека на NAS',rows([['Версия Retro Library',state.version],['Игры',gameCount(state.games.length)],['Файлов в библиотеке',fileCount(state.total_files)],['Размер библиотеки',bytes(state.total_bytes)]])):
-      '<form id="mg-preferences">'+settingDefs[name].map(([title,fields])=>card(title,fields.map(settingRow).join(''))).join('')+
+      languageControls()+'<form id="mg-preferences">'+settingDefs[name].map(([title,fields])=>card(title,fields.map(settingRow).join(''))).join('')+
         '<div id="mg-settings-error" role="alert"></div></form>';
     root.innerHTML='<div class="mg-columns"><div>'+left+'</div><div>'+deviceCard()+'</div></div>';
     if(conn){
@@ -250,7 +268,7 @@ window.managedUI = (() => {
         if(state.capabilities?.[key]===false||config[key]==null) {
           field.disabled=true;
           field.closest('label').querySelector('small').textContent=state.capabilities?.[key]===false?
-            'Запрещено настройками контейнера.':'Параметр недоступен в текущей версии сервиса.';
+            t('Запрещено настройками контейнера.'):t('Параметр недоступен в текущей версии сервиса.');
         }
       }
       form.oninput=({target:f})=>{
@@ -288,8 +306,8 @@ window.managedUI = (() => {
       toast('Настройки сохранены');
       await refresh();
     }catch(err){
-      info.textContent=err.message;
-      if(!info.isConnected)toast(err.message);
+      info.textContent=msg(err.message);
+      if(!info.isConnected)toast(msg(err.message));
     }finally{
       button.disabled=false;saving=false;
       for(const field of form.querySelectorAll('[data-editable]')){field.disabled=false;delete field.dataset.editable}
@@ -314,41 +332,42 @@ window.managedUI = (() => {
     const count=state.inventory.filter(f=>!filter||f.state===filter).length;
     filePage=Math.min(filePage,Math.max(0,Math.ceil(count/pageSize)-1));
     all('tr',$('files-table')).forEach((row,n)=>{row.hidden=Math.floor(n/pageSize)!==filePage});
-    const range=count?(filePage*pageSize+1)+'–'+Math.min(count,(filePage+1)*pageSize)+' из '+count:'';
-    const content='<span>'+range+'</span><button aria-label="Назад" data-m-action="prev" '+(filePage?'':'disabled')+'>'+icon('chevron-left',17)+'</button>'+
-        '<b>'+(filePage+1)+'</b><button aria-label="Далее" data-m-action="next" '+((filePage+1)*pageSize>=count?'disabled':'')+'>'+next+'</button>';
+    const range=count?t('{first}–{last} из {total}',{first:filePage*pageSize+1,last:Math.min(count,(filePage+1)*pageSize),total:count}):'';
+    const content='<span>'+range+'</span><button aria-label="'+esc(t('Назад'))+'" data-m-action="prev" '+(filePage?'':'disabled')+'>'+icon('chevron-left',17)+'</button>'+
+        '<b>'+(filePage+1)+'</b><button aria-label="'+esc(t('Далее'))+'" data-m-action="next" '+((filePage+1)*pageSize>=count?'disabled':'')+'>'+next+'</button>';
     if($('mg-paging').innerHTML!==content)$('mg-paging').innerHTML=content;
     $('mg-paging').hidden=count<=pageSize;
   }
   $('file-filter').addEventListener('change',()=>{filePage=0;pageFiles()});
-  find('.check-panel',$('bios-view')).insertAdjacentHTML('beforeend','<div id="mg-check-progress" hidden><progress aria-label="Глубокая проверка" max="1"></progress><p></p></div>');
+  find('.check-panel',$('bios-view')).insertAdjacentHTML('beforeend','<div id="mg-check-progress" hidden><progress max="1"></progress><p></p></div>');
   function verifySummary(s){
     const panel=$('mg-check-progress'),v=s.verification;
     panel.hidden=!v||v.phase==='error'||!v.total;
     if(panel.hidden)return;
     const p=find('progress',panel);
     p.max=v.total;p.value=v.done;
-    find('p',panel).textContent=v.phase==='running'?'Идёт проверка без записи на Apple TV':'Совпало по SHA-256 · '+v.done+' из '+v.total+
-      (v.total>v.done?' · Требуют внимания: '+(v.total-v.done):'');
+    find('p',panel).textContent=v.phase==='running'?t('Идёт проверка без записи на Apple TV'):t('Совпало по SHA-256 · {done} из {total}',{done:v.done,total:v.total})+
+      (v.total>v.done?' · '+t('Требуют внимания: {count}',{count:v.total-v.done}):'');
   }
   const backup=$('backup-view');
   const copyBox=find('.backup-grid article',backup);
-  find('h2',copyBox).textContent='Новая копия';
+
   find('.panel-icon',copyBox).remove();
   const notes=find('.note-panel',backup);
-  const noteText=notes.innerHTML;
-  notes.innerHTML='<div id="mg-last-archive"></div><details class="mg-help"><summary>Как хранятся и проверяются архивы</summary>'+noteText+'</details>';
+  const noteText=[...notes.childNodes];
+  notes.innerHTML='<div id="mg-last-archive"></div><details class="mg-help"><summary></summary></details>';
+  find('details',notes).append(...noteText);
   $('capture').classList.add('mg-toggle');
   function backupSummary(s){
     const latest=s.backups.reduce((a,b)=>!a||String(b.created)>String(a.created)?b:a,null);
     const box=$('mg-last-archive');
-    const stamp=JSON.stringify([latest,s.web_art_version]);
+    const stamp=JSON.stringify([latest,s.web_art_version,window.RL.lang]);
     if(box.dataset.key!==stamp){
       box.dataset.key=stamp;
-      const title=latest?date(latest.created):'Копий пока нет';
-      const sub=latest?bytes(latest.size)+' · '+fileCount(latest.capture?.files||0)+' из RetroArch':'Создайте копию или загрузите TAR.';
-      box.innerHTML='<div class="mg-image"><img alt="" hidden><span>Последняя копия</span><h2>'+esc(title)+'</h2><p>'+esc(sub)+'</p></div>'+
-        (latest?'<div class="mg-proof">'+icon('shield-check')+'SHA-256 проверен</div><p>Снимок Apple TV · '+esc(latest.capture?date(latest.capture.captured):'не получен')+'</p>':'');
+      const title=latest?date(latest.created):t('Копий пока нет');
+      const sub=latest?bytes(latest.size)+' · '+t('{files} из RetroArch',{files:fileCount(latest.capture?.files||0)}):t('Создайте копию или загрузите TAR.');
+      box.innerHTML='<div class="mg-image"><img alt="" hidden><span>'+esc(t('Последняя копия'))+'</span><h2>'+esc(title)+'</h2><p>'+esc(sub)+'</p></div>'+
+        (latest?'<div class="mg-proof">'+icon('shield-check')+esc(t('SHA-256 проверен'))+'</div><p>'+esc(t('Снимок Apple TV'))+' · '+esc(latest.capture?date(latest.capture.captured):t('не получен'))+'</p>':'');
       picture(find('img',box),[banner('DOS'),banner('menu')]);
     }
     for(const b of all('.backup-delete',backup))b.disabled=$('backup-start').disabled;
@@ -364,7 +383,7 @@ window.managedUI = (() => {
     ['Синхронизация','refresh-cw',/синхрон|плейлист|восстановлен|проверк|ожидани|apple tv/i,'sync']
   ];
   let topic=0, selectedEvent='', keyEvents='';
-  logs.innerHTML='<div class="mg-log-buttons">'+logTopics.map(([label],k)=>'<button data-m-log="'+k+'">'+label+'</button>').join('')+
+  logs.innerHTML='<div class="mg-log-buttons">'+logTopics.map((_,k)=>'<button data-m-log="'+k+'"></button>').join('')+
     '</div><div class="mg-columns"><div id="mg-log-list"></div><article id="mg-log-detail" class="mg-box"></article></div>';
   function showJournal(s){
     const stamp=JSON.stringify([s.events,selectedEvent,topic,s.web_art_version]);
@@ -377,22 +396,22 @@ window.managedUI = (() => {
     const typeOf=e=>logTopics.find(row=>row[2]?.test(e.message))||logTopics[0];
     detail.hidden=!current;
     if(!current){
-      target.innerHTML='<p class="muted">Событий пока нет.</p>';
+      target.innerHTML='<p class="muted">'+esc(t('Событий пока нет.'))+'</p>';
       keyEvents=stamp;return;
     }
     selectedEvent=key(current);
     target.innerHTML=list.map(e=>{
       const [,ico]=typeOf(e);
       return '<button class="mg-log-row" aria-pressed="'+(e===current)+'" data-m-event="'+s.events.indexOf(e)+'">'+
-         '<time>'+esc(date(e.time))+'</time>'+badge(ico)+'<span>'+esc(e.message)+'</span>'+next+'</button>';
+         '<time>'+esc(date(e.time))+'</time>'+badge(ico)+'<span>'+esc(msg(e.message))+'</span>'+next+'</button>';
     }).join('');
     const [label,, ,dest]=typeOf(current);
     const game=s.games.find(g=>g.path&&current.message.includes(g.path))||
       s.games.filter(g=>g.label&&current.message.includes(g.label)).sort((a,b)=>b.label.length-a.label.length)[0];
-    const go=game?'<button class="primary" data-m-game="'+esc(game.path)+'">Сохранения игры '+icon('arrow-right',17)+'</button>':
+    const go=game?'<button class="primary" data-m-game="'+esc(game.path)+'">'+esc(t('Сохранения игры'))+' '+icon('arrow-right',17)+'</button>':
       dest==='activity'?'':ctl(dest,pages[dest][0],pages[dest][1]);
-    detail.innerHTML='<div class="mg-image"><img hidden alt=""><span>'+esc(label)+'</span><h2>'+esc(game?.label||'Retro Library')+'</h2>'+
-      '<p>'+esc(date(current.time))+'</p></div><p class="mg-message">'+esc(current.message)+'</p>'+
+    detail.innerHTML='<div class="mg-image"><img hidden alt=""><span>'+esc(t(label))+'</span><h2>'+esc(game?.label||'Retro Library')+'</h2>'+
+      '<p>'+esc(date(current.time))+'</p></div><p class="mg-message">'+esc(msg(current.message))+'</p>'+
       (game?rows([['Платформа',game.system],['Ядро',game.core_name||game.core],['Сохранений',String(game.save_count||0)]]):'')+go;
     picture(find('img',detail),[banner(game?.system||'menu')]);
     keyEvents=JSON.stringify([s.events,selectedEvent,topic,s.web_art_version]);
@@ -408,7 +427,7 @@ window.managedUI = (() => {
       case 'activity':return ctl('reload','refresh-cw','Обновить');
       case 'connection':return ctl('settings','arrow-left','Назад')+ctl('sync-now','refresh-cw','Синхронизировать',true);
       default:return(k==='general'?ctl('settings','arrow-left','Назад'):'')+
-        '<button type="submit" class="primary" form="mg-preferences" id="mg-save-settings">'+icon('check',18)+'Сохранить изменения</button>';
+        '<button type="submit" class="primary" form="mg-preferences" id="mg-save-settings">'+icon('check',18)+esc(t('Сохранить изменения'))+'</button>';
     }
   }
   main.addEventListener('click',e=>{
@@ -436,6 +455,42 @@ window.managedUI = (() => {
     }
     if(op==='next'||op==='prev'){filePage+=op==='next'?1:-1;pageFiles();fileWrap.scrollTop=0}
   });
+  function pageHeader(k){
+    const page=pages[k];
+    $('page-title').textContent=t(k==='activity'?'Журнал операций':page[1]);
+    $('page-subtitle').textContent=t(page[2]);
+    $('mg-actions').innerHTML=pageActions(k);
+  }
+  function labels(){
+    const side=$('mg-side');
+    side.setAttribute('aria-label',t('Управление'));
+    find('p',side).textContent=t('Управление');
+    find('nav',side).setAttribute('aria-label',t('Разделы управления'));
+    all('nav button',side).forEach(b=>find('span',b).textContent=t(pages[b.dataset.mAction][1]));
+    find('.mg-scene span',side).textContent=t('Тема на Apple TV');
+    all('.mg-steps span',core).forEach((el,i)=>el.lastChild.textContent=t(phaseNames[i]));
+    $('queue-saves').previousElementSibling.textContent=t('Сохранения');
+    find('[data-m-action=activity] span',qb).textContent=t('Журнал операций');
+    find('.mg-save-summary h3',transfer).textContent=t('Сохранения');
+    find('progress',$('mg-check-progress')).setAttribute('aria-label',t('Глубокая проверка'));
+    find('h2',copyBox).textContent=t('Новая копия');
+    find('summary',notes).textContent=t('Как хранятся и проверяются архивы');
+    all('[data-m-log]',logs).forEach((b,i)=>b.textContent=t(logTopics[i][0]));
+    applyThemePreview();
+  }
+  function languageChanged(){
+    const focused=document.activeElement?.id;
+    keyEvents='';
+    labels();
+    themeGallery.languageChanged();
+    profileUI.languageChanged();
+    window.verifyLanguageChanged?.();
+    if(!active)return;
+    pageHeader(active);
+    if(formKeys.includes(active)||active==='connection')prepareSettings(active);
+    if(focused?.startsWith('mg-'))$(focused)?.focus({preventScroll:true});
+  }
+  labels();
   function view(k){
     const managed=Object.hasOwn(pages,k);
     reportId++;
@@ -447,10 +502,8 @@ window.managedUI = (() => {
     $('save').hidden=k!=='profiles';
     if(!managed)return;
     bar.hidden=false;
-    const page=pages[k];
-    $('page-title').textContent=k==='activity'?'Журнал операций':page[1];
-    $('page-subtitle').textContent=page[2];
-    $('mg-actions').innerHTML=pageActions(k);
+    pageHeader(k);
+
     const subsection=['general','connection'].includes(k)?'settings':k;
     for(const node of all('#mg-side nav button')){
       if(node.dataset.mAction===subsection){
@@ -484,5 +537,5 @@ window.managedUI = (() => {
     if(formKeys.includes(k))syncFields(s);
     progress(s);
   }
-  return {view,update,progress,applyThemePreview};
+  return {view,update,progress,applyThemePreview,languageChanged};
 })();

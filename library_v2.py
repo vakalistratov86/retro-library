@@ -83,6 +83,7 @@ def art_paths(s, game):
 
 
 def enrich(s, snap, files):
+    from metadata import with_translations
     index = save_sync.ledger(s)
     theme = s.read_json(s.STATE / 'theme-art.json', {}).get('theme', {})
     snap.update(version=s.VERSION, theme_id=theme.get('id'), theme_version=(theme.get('wallpapers') or theme.get('pack', ''))[:16],
@@ -91,6 +92,7 @@ def enrich(s, snap, files):
                 favorites=s.read_json(s.STATE / 'game-favorites.json', []))
     snap['interval'] = snap['settings']['interval']
     for game in snap['games']:
+        game['metadata'] = with_translations(game['metadata'])
         path = game['path']
         info = save_sync.describe(s, path, index)
         art = [rel if rel in files else None for rel in art_paths(s, game)]
@@ -150,6 +152,7 @@ def edit(s, body):
             target = s.safe_path(s.ROOT, dest)
             if target.is_file() and target.read_bytes() != images.get(key):
                 raise ValueError('Изображения с таким именем уже существуют')
+        metadata.clear_changed_translations(game['metadata'], record)
         metadata.MetadataManager(s).apply_canonical(game, record, images)
     s.event('Изменена карточка: ' + label)
     s.wake.set()

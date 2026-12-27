@@ -4,6 +4,8 @@
 
 Local development build. The published 1.9.x versions remain available separately.
 
+- Add English and Russian to the web interface, notifications, activity and recovery tools. Choose the interface and game description languages independently in each browser.
+- Keep localized game descriptions, genres and source credits together. Reuse existing information when a translation is missing. Language changes leave playlists, manual edits and Apple TV settings intact.
 - Redesign the web UI with a home page, grid and list views, favorites, bulk selection, six game tabs and a management section for sync, files, profiles, themes, archives, logs and settings.
 - Show 3D game media on a shared background for each platform on the home page. Remove per-game background uploads. Keep custom covers, title screens, screenshots and metadata editing. Bundle Lucide and Feather icons and local Golos Text and Manrope fonts.
 - Sync supported saves and RetroArch states for selected games in both directions. Import device progress, restore missing slots, compare conflicts and recover earlier versions. See the [save guide](docs/saves.ru.md).

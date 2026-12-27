@@ -28,6 +28,7 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest -v
       - run: for file in *.js; do node --check "$file"; done
+      - run: node --test scripts/test_i18n.cjs
       - run: python scripts/check_public_tree.py
       - run: python scripts/check_release.py
       - name: Validate version tag

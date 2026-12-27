@@ -17,10 +17,115 @@ import zlib
 USER_AGENT = 'RetroLibrary/1.1 (+https://github.com/vakalistratov86/retro-library)'
 FIELDS = ('genre', 'developer', 'publisher', 'releaseyear')
 KINDS = ('Named_Boxarts', 'Named_Snaps', 'Named_Titles')
-METADATA_VERSION = 3
+METADATA_VERSION = 4
+LANGUAGES = ('ru', 'en')
 FACTS = {'year': 'P577', 'genre': 'P136', 'developer': 'P178', 'publisher': 'P123'}
 PLATFORMS = {'NES': {'Q172742'}, 'SNES': {'Q183259'}, 'Mega Drive': {'Q10676'}, 'PlayStation': {'Q10677'}, 'DOS': {'Q47604', 'Q170434'}}
 ALIASES = {'battletoadsanddoubledragontheultimateteam': 'Battletoads-Double Dragon', 'supercontra': 'Super C', 'terminator2judgementday': 'Terminator 2 - Judgment Day', 'civilization': "Sid Meier's Civilization"}
+
+
+# Libretro DAT fields are labels, not translatable prose. Translate exact
+# categories only, preserving unrecognised values and user-defined spellings.
+_GENRES = (
+    ('Экшен', 'Action', 'Боевик'),
+    ('Приключения', 'Adventure', 'Приключенческая игра'),
+    ('Приключенческий экшен', 'Action-adventure', 'Action adventure', 'Action Adventure Game'),
+    ('Аркада', 'Arcade', 'Аркадная игра'),
+    ('Платформер', 'Platformer', 'Platform', 'Platform game'),
+    ('Платформер с элементами головоломки', 'Puzzle-platformer', 'Puzzle platformer'),
+    ('Беги и стреляй', 'Run and gun', "Run 'n gun", "Run 'n' gun", 'Run & Gun'),
+    ('Шутер', 'Shooter', 'Стрелялка', 'Shooting', 'Shooter game'),
+    ('Шутер от первого лица', 'First-person shooter', 'First person shooter', 'FPS'),
+    ('Шутер от третьего лица', 'Third-person shooter', 'Third person shooter'),
+    ('Скролл-шутер', "Shoot 'em up", "Shoot ‘em up", 'Shoot em up', 'Shmup'),
+    ('Файтинг', 'Fighting', 'Fighting game'),
+    ('Уличные драки', "Beat 'em up", "Beat ‘em up", 'Beat em up', "Beat'em up"),
+    ('Головоломка', 'Puzzle', 'Puzzle game'),
+    ('Гонки', 'Racing', 'Racing game', 'Гоночная игра'),
+    ('Вождение', 'Driving'),
+    ('Автосимулятор', 'Racing simulation', 'Driving simulator'),
+    ('Симулятор', 'Simulation', 'Simulator'),
+    ('Спорт', 'Sports', 'Sport', 'Спортивная игра'),
+    ('Ролевая игра', 'RPG', 'Role-playing', 'Role playing', 'Role-playing video game',
+     'Role-playing game', 'Role playing game', 'Компьютерная ролевая игра'),
+    ('Ролевой экшен', 'Action RPG', 'Action role-playing game'),
+    ('Стратегия', 'Strategy', 'Strategy game'),
+    ('Стратегия в реальном времени', 'Real-time strategy', 'RTS'),
+    ('Пошаговая стратегия', 'Turn-based strategy'),
+    ('Тактика', 'Tactics'),
+    ('Обучающая игра', 'Educational', 'Educational game'),
+    ('Настольная игра', 'Board game', 'Board'),
+    ('Карточная игра', 'Card game', 'Card'),
+    ('Пинбол', 'Pinball'),
+    ('Музыкальная игра', 'Music', 'Rhythm game'),
+    ('Квест', 'Quest'),
+    ('Лабиринт', 'Maze'),
+    ('Сборник', 'Compilation', 'Collection'),
+    ('Разное', 'Miscellaneous', 'Misc'),
+)
+_GENRE_NAMES = {word.casefold(): dict(ru=ru, en=en)
+                for ru, en, *aliases in _GENRES for word in (ru, en, *aliases)}
+
+
+def localized_genre(text, language):
+    """Localise compound genres without translating free text or company names."""
+    parts = re.split(r'(\s*[,;/]\s*|\s+-\s+)', text)
+    for i in range(0, len(parts), 2):
+        names = _GENRE_NAMES.get(parts[i].strip().casefold())
+        original = 'ru' if re.search(r'[А-Яа-яЁё]', parts[i]) else 'en'
+        if names and original != language:
+            parts[i] = names[language]
+    return ''.join(parts)
+
+
+def _translations(record):
+    """Make a detached, typed copy of translations from disk or an old backup."""
+    source = record.get('translations')
+    result = {}
+    for lang in LANGUAGES:
+        fields = source.get(lang) if isinstance(source, dict) else None
+        if not isinstance(fields, dict):
+            continue
+        values = {k: fields[k] for k in ('genre', 'developer', 'publisher')
+                  if isinstance(fields.get(k), str) and fields[k]}
+        desc = fields.get('description')
+        if (isinstance(desc, dict) and isinstance(desc.get('text'), str)
+                and desc['text'] and desc.get('language', lang) == lang):
+            values['description'] = {k: v for k, v in desc.items() if isinstance(v, str) or v is None}
+        if values:
+            result[lang] = values
+    return result
+
+
+def clear_changed_translations(before, record):
+    """A manual edit overrides only that field, including a deliberate clear."""
+    translations = _translations(record)
+    for fields in translations.values():
+        for key in list(fields):
+            if before.get(key) != record.get(key):
+                del fields[key]
+    record.pop('translations', None)
+    if any(translations.values()):
+        record['translations'] = {lang: values for lang, values in translations.items() if values}
+
+
+def with_translations(record):
+    """Offline API projection. Existing top-level fields remain authoritative."""
+    result = dict(record)
+    result.pop('translations', None)
+    translations = _translations(record)
+    desc = record.get('description')
+    if isinstance(desc, dict) and desc.get('language') in LANGUAGES and desc.get('text'):
+        translations.setdefault(desc['language'], {})['description'] = dict(desc)
+    genre = record.get('genre')
+    if isinstance(genre, str) and genre:
+        for lang in LANGUAGES:
+            label = localized_genre(genre, lang)
+            if label != genre:
+                translations.setdefault(lang, {}).setdefault('genre', label)
+    if translations:
+        result['translations'] = translations
+    return result
 
 
 def base_title(title):
@@ -286,18 +391,26 @@ class Provider:
                 continue
         return None, None
 
-    def description(self, title, year=None):
+    @staticmethod
+    def languages(language):
+        if language is None:
+            return LANGUAGES
+        if language not in LANGUAGES:
+            raise ValueError('Недопустимый язык описания')
+        return (language,)
+
+    def description(self, title, year=None, language=None):
         query_title = base_title(title)
         failures = []
-        for language in ('ru', 'en'):
+        for language in self.languages(language):
             query = {'action': 'query', 'generator': 'search', 'gsrsearch': '"' + query_title.replace('"', '') + '"' + (' видеоигра' if language == 'ru' else ' video game'), 'gsrlimit': 10, 'prop': 'extracts|pageprops', 'exintro': 1, 'explaintext': 1, 'exsentences': 3, 'format': 'json', 'formatversion': 2}
             try:
                 data = self.fetch('https://' + language + '.wikipedia.org/w/api.php?' + urlencode(query), limit=2 * 1024**2)
+                pages = json.loads(data).get('query', {}).get('pages', []) if data else []
             except (OSError, ValueError) as exc:
                 failures.append(str(exc))
                 continue
-            pages = json.loads(data).get('query', {}).get('pages', []) if data else []
-            candidates = [p for p in pages if normalize(p.get('title', '')) == normalize(query_title) and self.is_game_page(p)]
+            candidates = [p for p in pages if p.get('extract') and normalize(p.get('title', '')) == normalize(query_title) and self.is_game_page(p)]
             if len(candidates) > 1:
                 candidates = [p for p in candidates if year and str(year) in p.get('extract', '')[:500]]
             if len(candidates) == 1:
@@ -336,10 +449,13 @@ class Provider:
                 candidates.append(qid)
         return candidates[0] if len(candidates) == 1 else None
 
-    def entity_description(self, entity_id):
+    def entity_description(self, entity_id, language=None):
+        if not isinstance(entity_id, str) or not re.fullmatch(r'Q[1-9][0-9]*', entity_id):
+            return None
+        languages = self.languages(language)
         entity = self.entities([entity_id], 'sitelinks').get(entity_id, {})
         failures = []
-        for language in ('ru', 'en'):
+        for language in languages:
             title = entity.get('sitelinks', {}).get(language + 'wiki', {}).get('title')
             if not title:
                 continue
@@ -362,7 +478,7 @@ class Provider:
             raise ValueError('Wikidata: ' + data['error'].get('code', 'API error'))
         return data.get('entities', {})
 
-    def facts(self, description, system):
+    def facts(self, description, system, translations=None):
         """Use the exact entity linked by the matched article, never fuzzy entity search."""
         entity_id = (description or {}).get('wikidata_id')
         if not isinstance(entity_id, str) or not re.fullmatch(r'Q[1-9][0-9]*', entity_id):
@@ -378,6 +494,7 @@ class Provider:
             result['year'] = str(min(years))
         for field in ('genre', 'developer', 'publisher'):
             names = []
+            localized = {lang: [] for lang in LANGUAGES}
             for value in values[field]:
                 entry = labels.get(value.get('id'), {}).get('labels', {}) if isinstance(value, dict) else {}
                 name = (entry.get('ru') or entry.get('en') or {}).get('value')
@@ -385,8 +502,17 @@ class Provider:
                     name = labels.get(value.get('id'), {}).get('sitelinks', {}).get('enwiki', {}).get('title')
                 if name and name not in names:
                     names.append(name)
+                if name:
+                    for lang in LANGUAGES:
+                        label = entry.get(lang, {}).get('value') or name
+                        if label not in localized[lang]:
+                            localized[lang].append(label)
             if names:
                 result[field] = ', '.join(names)
+                if translations is not None:
+                    for lang, labels_for_lang in localized.items():
+                        if labels_for_lang != names:
+                            translations.setdefault(lang, {})[field] = ', '.join(labels_for_lang)
         return result, 'https://www.wikidata.org/wiki/' + entity_id
 
 
@@ -428,7 +554,7 @@ class MetadataManager:
             records[path] = record
             self.s.atomic_json(self.s.STATE / 'metadata.json', records)
 
-    def enqueue(self, path, chosen=None):
+    def enqueue(self, path, chosen=None, *, explicit=False):
         if not self.s.read_json(self.s.STATE / 'preferences.json', {}).get('metadata', True):
             return False
         with self.guard:
@@ -437,8 +563,13 @@ class MetadataManager:
             self.pending.add(path)
         with self.s.lock:
             previous = self.s.read_json(self.s.STATE / 'metadata.json', {}).get(path, {})
+            if previous.get('manual') and not explicit:
+                # Duplicate ROM uploads must not undo the user's card edits.
+                with self.guard:
+                    self.pending.discard(path)
+                return False
             self.save(path, {**previous, 'state': 'queued', 'error': ''})
-        self.queue.put((path, chosen))
+        self.queue.put((path, chosen, explicit))
         return True
 
     def start(self):
@@ -481,12 +612,61 @@ class MetadataManager:
             record.update(original_label=original, canonical_applied=True, display_label=label)
             self.save(game['path'], record)
 
-    def process(self, path, chosen=None):
+    def complete_translations(self, record, *, migrate=False):
+        """Resolve the other article for the same game, keeping separate credits."""
+        try:
+            description = record.get('description')
+            entity_id = record.get('wikidata_id')
+            if migrate and not description:
+                if entity_id:
+                    description = self.provider.entity_description(entity_id)
+                else:
+                    description = self.provider.description(record['title'], record.get('year'))
+                if description:
+                    record['description'] = description
+            localized = with_translations(record)
+            translations = localized.get('translations', {})
+            language = (description or {}).get('language')
+            if language in LANGUAGES:
+                other = 'en' if language == 'ru' else 'ru'
+                linked = description.get('wikidata_id') or entity_id
+                if not translations.get(other, {}).get('description'):
+                    # A sitelink accepts localised article titles but rejects a
+                    # similarly named game whose linked entity differs.
+                    if linked:
+                        article = self.provider.entity_description(linked, language=other)
+                    else:
+                        article = self.provider.description(record['title'], record.get('year'), language=other)
+                    if (article and article.get('language') == other and article.get('text')
+                            and (not linked or article.get('wikidata_id') == linked)):
+                        translations.setdefault(other, {})['description'] = article
+            if translations:
+                record['translations'] = translations
+        except (OSError, ValueError) as exc:
+            record.setdefault('warnings', []).append('Перевод временно недоступен: ' + str(exc))
+
+    def process(self, path, chosen=None, *, explicit=False):
         game = next((g for g in self.s.catalog() if g['path'] == path), None)
-        if not game:
+        if not game or (game['metadata'].get('manual') and not explicit):
             return
         record = {**game['metadata'], 'manual': False, 'state': 'processing', 'updated': self.s.now(), 'error': ''}
         self.save(path, record)
+        if (not explicit and not chosen and record.get('canonical_applied') and record.get('title')
+                and not missing_fields(record) and (record.get('metadata_version') == 3
+                                                    or record.get('translation_retry'))):
+            # A language migration does not re-match, rename games, rewrite
+            # playlists, or download covers. A temporary outage retries this
+            # same small operation, not a complete metadata refresh.
+            record['warnings'] = []
+            self.complete_translations(record, migrate=True)
+            if record['warnings']:
+                record['translation_retry'] = True
+            else:
+                record.pop('translation_retry', None)
+            schedule_metadata(record, failed=bool(record['warnings']))
+            self.save(path, record)
+            return
+        record.pop('translation_retry', None)
         db = self.s.SYSTEMS[game['system']][0]
         index = self.provider.index(db)
         if not chosen and record.get('match') == 'manual':
@@ -508,6 +688,8 @@ class MetadataManager:
         record.update(state='ready', title=match['title'], match=method, candidates=[], sources=list(index['sources']), warnings=list(index['warnings']))
         if not same_title:
             record.pop('description', None)
+            record.pop('translations', None)
+            record.pop('wikidata_id', None)
         record['field_sources'] = dict(previous.get('field_sources', {}))
         for field in FACTS:
             value = match.get('releaseyear' if field == 'year' else field)
@@ -543,6 +725,8 @@ class MetadataManager:
                     record['description'] = description
         except (OSError, ValueError) as exc:
             record['warnings'].append('Описание временно недоступно: ' + str(exc))
+        labels = {}
+        facts = {}
         try:
             if missing_fields(record):
                 # An exact platform-validated entity also works when no article/excerpt exists.
@@ -554,7 +738,7 @@ class MetadataManager:
                         platforms = {v.get('id') for v in claim_values(entity.get('claims', {}), 'P400', game['system']) if isinstance(v, dict)}
                         if platforms.intersection(PLATFORMS.get(game['system'], set())):
                             entity_id = linked
-                facts, source = self.provider.facts({'wikidata_id': entity_id}, game['system'])
+                facts, source = self.provider.facts({'wikidata_id': entity_id}, game['system'], translations=labels)
                 merge_facts(record, facts, source)
                 if entity_id:
                     record['wikidata_id'] = entity_id
@@ -564,6 +748,14 @@ class MetadataManager:
                             record['description'] = description
         except (OSError, ValueError) as exc:
             record['warnings'].append('Дополнительные сведения временно недоступны: ' + str(exc))
+        clear_changed_translations(previous, record)
+        for language, fields in labels.items():
+            for key, value in fields.items():
+                # A Wikidata genre or company must never override a differing
+                # platform-specific correction or the user's chosen value.
+                if record.get(key) == facts.get(key):
+                    record.setdefault('translations', {}).setdefault(language, {})[key] = value
+        self.complete_translations(record)
         record['sources'] = list(dict.fromkeys(record['sources']))
         schedule_metadata(record, failed=bool(record['warnings']))
         self.apply_canonical(game, record, images)
@@ -573,7 +765,7 @@ class MetadataManager:
     def loop(self):
         while True:
             try:
-                path, chosen = self.queue.get(timeout=60)
+                path, chosen, explicit = self.queue.get(timeout=60)
             except queue.Empty:
                 # Refresh in-memory indexes before due retries; disk cache expires after seven days.
                 self.provider.memory.clear()
@@ -582,7 +774,7 @@ class MetadataManager:
             self.running = path
             try:
                 if self.s.read_json(self.s.STATE / 'preferences.json', {}).get('metadata', True):
-                    self.process(path, chosen)
+                    self.process(path, chosen, explicit=explicit)
             except Exception as exc:
                 previous = self.s.read_json(self.s.STATE / 'metadata.json', {}).get(path, {})
                 schedule_metadata(previous, failed=True)

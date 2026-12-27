@@ -2,8 +2,11 @@ import io
 import json
 from pathlib import Path
 import tempfile
+import threading
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 import zipfile
 import zlib
 
@@ -170,6 +173,153 @@ class MetadataTests(unittest.TestCase):
                 image, url = provider.artwork(index, 'Adventure', 'Named_Boxarts')
             self.assertTrue(image.startswith(b'\x89PNG\r\n\x1a\n'))
             self.assertIn('/libretro-thumbnails/', url)
+
+
+class MetadataLanguageTests(unittest.TestCase):
+    """Worker tests use temporary JSON files and allow no unmocked requests."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.path = 'downloads/Library/NES/example.nes'
+        self.file = root / 'metadata.json'
+
+        def read(path, default):
+            return json.loads(path.read_text('utf-8')) if path.is_file() else default
+
+        def write(path, data):
+            path.write_text(json.dumps(data), 'utf-8')
+
+        service = SimpleNamespace(STATE=root, ROOT=root, SYSTEMS={'NES': ('Test',)},
+            lock=threading.RLock(), read_json=read, atomic_json=write, now=lambda: 'now',
+            wake=threading.Event(), event=lambda message: None,
+            safe_path=lambda folder, path: folder / path,
+            catalog=lambda: [dict(path=self.path, system='NES', label='Example',
+                                  metadata=read(self.file, {}).get(self.path, {}))])
+        self.worker = m.MetadataManager(service)
+        guard = patch.object(self.worker.provider.opener, 'open',
+                             side_effect=AssertionError('unexpected network request'))
+        guard.start()
+        self.addCleanup(guard.stop)
+
+    @staticmethod
+    def article(language, entity='Q1'):
+        return {'title': 'Example' if language == 'ru' else 'Example (video game)',
+                'pageprops': {'wikibase_item': entity},
+                'extract': 'Example — компьютерная игра.' if language == 'ru' else 'Example is a video game.'}
+
+    def response(self, url, **kwargs):
+        req = urlsplit(url)
+        query = parse_qs(req.query)
+        if req.hostname == 'www.wikidata.org':
+            self.assertEqual(query['props'], ['sitelinks'])
+            self.assertEqual(query['ids'], ['Q1'])
+            data = {'entities': {'Q1': {'sitelinks': {
+                lang + 'wiki': {'title': self.article(lang)['title']} for lang in m.LANGUAGES}}}}
+        else:
+            self.assertIn(req.hostname, ('en.wikipedia.org', 'ru.wikipedia.org'))
+            language = req.hostname[:2]
+            if language == 'en':
+                self.assertEqual(query['titles'], ['Example (video game)'])
+            data = {'query': {'pages': [self.article(language)]}}
+        return json.dumps(data).encode()
+
+    def test_normal_lookup_retains_two_separately_attributed_excerpts(self):
+        playlist = self.worker.s.ROOT / 'playlists' / 'Test.lpl'
+        playlist.parent.mkdir()
+        self.worker.s.atomic_json(playlist, {'items': [{'path': self.path, 'label': 'Example'}]})
+        index = {'records': [dict(title='Example', crcs=[], genre='Action / Platform',
+                                  releaseyear='1990', developer='Studio', publisher='Example Corp')],
+                 'sources': [], 'warnings': []}
+        provider = self.worker.provider
+        with patch.object(provider, 'fetch', side_effect=self.response) as fetch, \
+                patch.object(provider, 'index', return_value=index), \
+                patch.object(provider, 'artwork', return_value=(None, None)):
+            self.worker.process(self.path)
+        self.assertEqual(fetch.call_count, 3)
+        record = self.worker.s.catalog()[0]['metadata']
+        self.assertEqual(record['description']['language'], 'ru')
+        self.assertEqual(record['genre'], 'Action / Platform')
+        self.assertEqual(record['translations']['ru']['genre'], 'Экшен / Платформер')
+        for language in m.LANGUAGES:
+            desc = record['translations'][language]['description']
+            self.assertEqual(desc['text'], self.article(language)['extract'])
+            self.assertEqual(desc['wikidata_id'], 'Q1')
+            self.assertEqual(desc['license'], 'CC BY-SA 4.0')
+            self.assertEqual(urlsplit(desc['url']).hostname, language + '.wikipedia.org')
+        self.worker.complete_translations(record)  # No second lookup.
+
+    def test_migration_preserves_existing_card_even_if_english_source_is_offline(self):
+        old = dict(state='ready', metadata_version=3, canonical_applied=True,
+                   title='Example', year='1990', developer='Studio', publisher='Company',
+                   genre='Шутер от первого лица', artwork_sources={'Named_Boxarts': 'local'},
+                   description=m.Provider.page_description(self.article('ru'), 'ru'))
+        self.worker.save(self.path, old)
+        with patch.object(self.worker.provider, 'fetch', side_effect=OSError('offline')):
+            self.worker.process(self.path)
+        updated = self.worker.s.catalog()[0]['metadata']
+        self.assertEqual(updated['state'], 'ready')
+        self.assertTrue(updated['next_retry'])
+        self.assertTrue(updated['translation_retry'])
+        self.assertEqual(updated['description'], old['description'])
+        with patch.object(self.worker.provider, 'fetch', side_effect=self.response):
+            self.worker.process(self.path)
+        record = self.worker.s.catalog()[0]['metadata']
+        for key in ('title', 'genre', 'year', 'developer', 'publisher', 'description', 'artwork_sources'):
+            self.assertEqual(record[key], old[key])
+        self.assertEqual(record['translations']['en']['genre'], 'First-person shooter')
+        self.assertIsNone(record['next_retry'])
+        self.assertFalse((self.worker.s.ROOT / 'playlists').exists())
+
+    def test_alternate_article_must_be_about_the_same_title(self):
+        record = dict(title='Example', description=m.Provider.page_description(self.article('ru'), 'ru'))
+        wrong = {'query': {'pages': [self.article('en', 'Q2')]}}
+        provider = self.worker.provider
+        with patch.object(provider, 'entities', return_value={'Q1': {'sitelinks': {
+                'enwiki': {'title': 'Example (video game)'}}}}), \
+                patch.object(provider, 'fetch', return_value=json.dumps(wrong).encode()):
+            self.worker.complete_translations(record)
+        self.assertNotIn('en', record['translations'])
+        self.assertEqual(record['description']['language'], 'ru')
+
+    def test_wikidata_labels_are_reused_without_extra_requests(self):
+        claims = {'P136': [MetadataTests.claim({'id': 'Q2'})],
+                  'P178': [MetadataTests.claim({'id': 'Q3'})]}
+        labels = {'Q2': {'labels': {'ru': {'value': 'Головоломка'}, 'en': {'value': 'Puzzle'}}},
+                  'Q3': {'labels': {'ru': {'value': 'Студия'}, 'en': {'value': 'Studio'}}}}
+        translations = {}
+        provider = self.worker.provider
+        with patch.object(provider, 'entities', side_effect=[{'Q1': {'claims': claims}}, labels]) as get:
+            facts, _ = provider.facts({'wikidata_id': 'Q1'}, 'NES', translations=translations)
+        self.assertEqual(get.call_count, 2)
+        self.assertEqual(facts, {'genre': 'Головоломка', 'developer': 'Студия'})
+        self.assertEqual(translations['en'], {'genre': 'Puzzle', 'developer': 'Studio'})
+
+    def test_manual_edits_override_cached_translations_and_do_not_trigger_requests(self):
+        previous = dict(genre='Puzzle', developer='Студия', description={'text': 'Было'},
+                        translations={'en': {'genre': 'Puzzle', 'developer': 'Studio',
+                                             'description': {'language': 'en', 'text': 'Old'}}})
+        record = dict(previous, genre='Авторский жанр', description={'text': 'Написано вручную'}, manual=True)
+        m.clear_changed_translations(previous, record)
+        self.assertEqual(m.with_translations(record)['translations'], {'en': {'developer': 'Studio'}})
+        self.assertEqual(previous['translations']['en']['description']['text'], 'Old')
+        self.worker.save(self.path, record)
+        self.worker.enqueue_due()
+        self.assertFalse(self.worker.enqueue(self.path))
+        self.assertTrue(self.worker.queue.empty())
+        self.worker.process(self.path)
+        self.assertEqual(self.worker.s.catalog()[0]['metadata'], record)
+        self.assertTrue(self.worker.enqueue(self.path, explicit=True))
+
+    def test_offline_projection_preserves_unknown_genres_and_ignores_invalid_translations(self):
+        self.assertEqual(m.with_translations({}), {})
+        self.assertEqual(m.localized_genre('Гонки / Unknown', 'en'), 'Racing / Unknown')
+        self.assertEqual(m.localized_genre('Action / Novel game', 'ru'), 'Экшен / Novel game')
+        self.assertEqual(m.with_translations({'translations': {'en': {'description': [1]}}}), {})
+        self.assertEqual(m.with_translations({'translations': [1]}), {})
+        with self.assertRaises(ValueError):
+            self.worker.provider.description('Example', language='unsupported')
 
 
 if __name__ == '__main__':

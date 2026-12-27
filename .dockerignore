@@ -40,3 +40,6 @@
 !save_archive.py
 !web-art/
 !web-art/**
+!i18n.js
+!locales/
+!locales/**
