@@ -4,8 +4,25 @@ const themeGallery=(()=>{
  let rows=[], favorites=new Set(), choice, page=0, onlyStars=false, embedded=false;
  let device={}, fresh=false, busy=false, loading=false, choose, issue='', checked='';
  const lookup=id=>rows.find(t=>t.id===id);
- const preview=t=>t.preview?'/theme-preview/'+t.id+'?v='+t.preview:'';
+ const preview=t=>t?.preview?'/theme-preview/'+encodeURIComponent(t.id)+'?v='+encodeURIComponent(t.preview):'';
  const online=()=>fresh&&state?.online;
+
+ // Only the last device report identifies the active theme. A selected
+ // catalog card or a queued installation may describe a different theme.
+ function summary(info,catalog=rows){
+  const current=catalog.find(t=>t.id===info.theme);
+  return {
+   name:current?.name||(info.theme==='original'?'Исходная':info.theme),
+   preview:preview(current),
+   profile:info.profiles?.find(p=>p.id===info.active)?.name||(info.checked?'Свои настройки':'Не определён')
+  };
+ }
+ async function cachedSummary(){
+  const info=await post('/api/profiles/list');
+  if(!info.theme||info.theme==='original'||lookup(info.theme))return summary(info);
+  const data=await fetch('/api/themes').then(r=>r.json()).catch(()=>({}));
+  return summary(info,data.themes||[]);
+ }
 
  function picture(img,t){
   const url=t&&preview(t);
@@ -19,7 +36,8 @@ const themeGallery=(()=>{
  function status(info,isFresh,working){
   device=info;fresh=isFresh;busy=working;
   const current=lookup(device.theme);
-  $('tname').textContent=current?.name||(device.theme==='original'?'Исходная':device.theme||'Нет данных');
+  const report=summary(info);
+  $('tname').textContent=report.name||'Нет данных';
   $('tstatus').textContent=device.themeQueued?'Ждёт подключения · '+device.queuedTheme:
     !device.theme?'Обновите данные':online()?'На Apple TV':'При последней проверке';
   $('tstatus').className=device.themeQueued?'waiting':online()?'':'idle';
@@ -30,7 +48,7 @@ const themeGallery=(()=>{
   $('theme-cancel').disabled=busy;
   $('catalog-total').textContent=loading?'…':rows.length;
   picture($('tcurrent'),current);
-  window.managedUI?.applyThemePreview();
+  if(Object.hasOwn(info,'theme'))window.managedUI?.applyThemePreview(report);
   if(dialog.open)render();
  }
 
@@ -42,7 +60,8 @@ const themeGallery=(()=>{
      !online()?'При подключении':same?'Проверить файлы':'Выбрать тему';
   }
   $('large').disabled=!item||!preview(item);
-  const note=issue||(device.themeQueued?'В очереди «'+device.queuedTheme+'». Для смены темы отмените установку.':'');
+  const note=issue||(device.themeQueued?'В очереди «'+device.queuedTheme+'». Для смены темы отмените установку.':
+   embedded?'':'Тема меняет только оформление RetroArch на Apple TV.');
   $('g-note').hidden=!note;$('g-note').textContent=note;
  }
 
@@ -200,5 +219,5 @@ const themeGallery=(()=>{
   dialog.classList.toggle('mg-inline',open);
   if(open){init();dialog.show()}
  }
- return {load,status,embed,onChoose:cb=>{choose=cb}};
+ return {load,status,embed,cachedSummary,onChoose:cb=>{choose=cb}};
 })();

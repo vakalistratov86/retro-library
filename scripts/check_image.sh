@@ -40,6 +40,10 @@ for attempt in range(60):
 assert health == {'ok': True, 'version': sys.argv[1]}, health
 state = json.loads(get('api/state'))
 assert state['games'] == [] and state['target'] == '127.0.0.1'
+assert state['web_art_version'] and not state['theme_id']
+assert get('api/art/banner?system=menu').startswith(b'\x89PNG')
+from library_v2 import _web_cards
+assert len(_web_cards().systems) == 5
 for asset in ('', 'app.js', 'library.js', 'verification.js', 'profiles.js',
               'style.css', 'platforms.css', 'profiles.css', 'gallery.js', 'gallery.css',
               'game2.js', 'game2.css', 'library2.css', 'manage2.js', 'manage2.css',

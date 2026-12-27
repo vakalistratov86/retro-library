@@ -19,6 +19,8 @@ Earlier versions include [stable 1.9.0](https://github.com/vakalistratov86/retro
 
 ## RetroArch themes
 
+Selecting a theme changes RetroArch on Apple TV only. Web cards, game media and backgrounds use the local templates in `web-art/` even when the device uses the original menu. The catalog and the device status panel show the actual Apple TV theme. Custom game covers and web banners take precedence for that game.
+
 [Standalone themes 2.3.0](https://github.com/vakalistratov86/retroarch-themes/releases/tag/v2.3.0) · [Offline catalog ZIP](https://github.com/vakalistratov86/retroarch-themes/releases/download/v2.3.0/theme-store.zip)
 
 **Six XMB themes.** Open **Управление → Темы RetroArch** to preview a theme, filter by style and save favorites. [After Credits](https://github.com/vakalistratov86/retroarch-themes/tree/main/after-credits) installs a different background for each playlist. XMB changes the scene as you switch systems. After upgrading, refresh the catalog, select the theme and choose **Проверить файлы** to update an existing installation. Fully close and reopen RetroArch after verification.
@@ -43,7 +45,7 @@ The app bundles 107 offline platform marks matched by RetroArch database name. U
 - Create SHA-256-verified TAR backups, download them to an external drive, import them, preview restoration, restore data and delete individual archives.
 - Restore an archived device snapshot of saves and settings to Apple TV with separate confirmation. The service captures current versions first.
 
-**No ROMs, BIOS, saves, artwork packs or personal library data are distributed in this repository.** Supply your own files and respect their licenses.
+**No ROMs, BIOS, saves, game covers or personal library data are distributed in this repository.** Supply your own files and respect their licenses.
 
 ## Requirements and limits
 

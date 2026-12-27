@@ -12,7 +12,7 @@ window.managedUI = (() => {
     sync: ['refresh-cw', 'Синхронизация', 'Состояние библиотеки и передача файлов на Apple TV.'],
     bios: ['folder-check', 'BIOS и файлы', 'Проверка системных файлов и сравнение библиотеки с Apple TV.'],
     profiles: ['sliders-horizontal', 'Конфигурации', 'Сравнивайте настройки RetroArch и переключайте профили на Apple TV.'],
-    themes: ['palette', 'Темы RetroArch', 'Каталог оформления XMB для Apple TV.'],
+    themes: ['palette', 'Темы RetroArch', 'Тема меняет только оформление RetroArch на Apple TV.'],
     backup: ['archive', 'Резервные копии', 'Игры, BIOS, плейлисты, оформление, профили и сохранения в одном архиве.'],
     activity: ['history', 'Журнал', 'Последние 80 событий с момента запуска сервиса.'],
     settings: ['settings', 'Настройки', 'Правила переноса игр, сохранений и оформления.'],
@@ -33,14 +33,18 @@ window.managedUI = (() => {
   main.insertAdjacentHTML('afterbegin','<section id="mg-side" aria-label="Управление" hidden>'+
     '<p>Управление</p><nav aria-label="Разделы управления">'+nav.map(k=>
       '<button data-m-action="'+k+'">'+icon(pages[k][0])+pages[k][1]+'</button>').join('')+'</nav>'+
-    '<button class="mg-scene" data-m-action="themes"><img alt="" hidden><span>Тема RetroArch</span><strong id="mg-theme">Открыть каталог</strong>'+next+'</button></section>');
+    '<button class="mg-scene" data-m-action="themes"><img alt="" hidden><span>Тема на Apple TV</span><strong id="mg-theme">Открыть каталог</strong>'+next+'</button></section>');
   bar.insertAdjacentHTML('beforeend','<div id="mg-actions" hidden></div>');
   for(const key of ['sync','settings','connection','general']) {
     if(!$(key+'-view')) $('library-view').insertAdjacentHTML('beforebegin','<section id="'+key+'-view" class="view" hidden></section>');
   }
   // Existing artwork and cards are optional. Never use a broken preview as
   // content or fetch a remote image supplied by a game metadata record.
-  const banner = system => state?.theme_id&&'/api/art/banner?system='+encodeURIComponent(system)+'&theme='+encodeURIComponent(state.theme_id);
+  const banner = system => window.rlBackdrop({system});
+  const gameArt = (kind,g) => '/api/art/'+kind+'?'+new URLSearchParams({
+    path:g.path,v:g.art_version||'',web:state.web_art_version||''
+  });
+  const backgrounds = g => [g?.banner&&gameArt('hero',g),banner(g?.system||'menu')];
   function picture(img, urls) {
     const list = urls.filter(Boolean);
     const key = list.join('|');
@@ -57,16 +61,24 @@ window.managedUI = (() => {
     img.onerror=fallback;
     fallback();
   }
-  const displayTheme=id=>id==='original'?'Исходная':id.split('-').map(t=>t.charAt(0).toUpperCase()+t.slice(1)).join(' ');
-  function applyThemePreview(){
-    const t=$('tname').textContent;
-    const known=t && !['—','Нет данных','Нет данных о теме'].includes(t);
-    const label=known?t:state?.theme_id?displayTheme(state.theme_id):'Открыть каталог';
+  let tvReport={}, reportKey='', reportId=0;
+  function applyThemePreview(report=tvReport){
+    tvReport=report;
+    const label=report.name||'Открыть каталог';
     $('mg-theme').textContent=label;
     if($('mg-settings-theme'))$('mg-settings-theme').textContent=label;
-    if($('mg-settings-profile'))$('mg-settings-profile').textContent=$('active').textContent||'Открыть профили';
-    const current=$('tcurrent').getAttribute('src');
-    if(active) picture(find('.mg-scene img'), [banner('menu'),current]);
+    if($('mg-settings-profile'))$('mg-settings-profile').textContent=report.profile||'Открыть профили';
+    if(active)picture(find('.mg-scene img'),[report.preview]);
+  }
+  function refreshSummary(s){
+    if(active==='themes'||active==='profiles')return;
+    const key=[active,s.themeQueued].join('|');
+    if(reportKey===key)return;
+    reportKey=key;
+    const id=++reportId;
+    themeGallery.cachedSummary().then(report=>{
+      if(id===reportId)applyThemePreview(report);
+    }).catch(()=>{if(id===reportId)reportKey=''});
   }
   // Queue and meters share state with renderProgress(), which owns every byte
   // counter, ETA and the per-file SHA-256 round-trip indicator.
@@ -92,7 +104,7 @@ window.managedUI = (() => {
      '<span><b id="mg-policy-title"></b><small id="mg-policy-sub"></small></span>'+next+'</button>');
   const transferHeading={offline:'Нет подключения',scanning:'Проверяем файлы',blocked:'Требуется внимание',done:'Синхронизация'};
   function gameArtwork(img,g){
-    picture(img,[g&&'/api/art/card?path='+encodeURIComponent(g.path),g?.cover&&'/cover/'+encodeURIComponent(g.cover)]);
+    picture(img,[g&&gameArt('card',g),g?.cover&&'/cover/'+encodeURIComponent(g.cover)+'?v='+encodeURIComponent(g.art_version||'')]);
   }
   function saveStats(s){
     const summary=s.save_sync||{};
@@ -139,10 +151,10 @@ window.managedUI = (() => {
     const g=cur&&s.games.find(x=>x.path===cur.game);
     const running=cur&&!find('.transfer-main',transfer).hidden;
     const scene=g?.system||'menu';
-    const artKey=[scene,s.theme_id,g?.path,g?.art_version].join('|');
+    const artKey=[scene,s.web_art_version,g?.path,g?.art_version].join('|');
     if(core.dataset.key!==artKey) {
       core.dataset.key=artKey;
-      picture($('mg-scene-bg'),[g&&'/api/art/hero?path='+encodeURIComponent(g.path),banner(scene)]);
+      picture($('mg-scene-bg'),backgrounds(g));
       gameArtwork($('mg-scene-card'),g);
     }
     $('mg-direction').textContent=step==='offline'?'Ожидание подключения':cur?.direction==='pull'?'Apple TV → NAS':running?'NAS → Apple TV':'NAS ↔ Apple TV';
@@ -254,13 +266,6 @@ window.managedUI = (() => {
     }
     picture(find('.mg-image img', root),[banner('PlayStation'),banner('menu')]);
     applyThemePreview();deviceStatus(state);
-    // Read the cached profile report; editing settings must not itself connect to RetroArch.
-    post('/api/profiles/list').then(data=>{
-      if(!root.contains($('mg-settings-profile')))return;
-      $('mg-settings-profile').textContent=data.profiles.find(p=>p.id===data.active)?.name||(data.checked?'Свои настройки':'Не определён');
-      const theme=data.theme&&displayTheme(data.theme);
-      if(theme&&$('mg-settings-theme').textContent==='Открыть каталог')$('mg-settings-theme').textContent=theme;
-    }).catch(()=>{ /* The current backup may hold the profile lock. */ });
   }
   async function saveSettings(e){
     e.preventDefault();
@@ -341,7 +346,7 @@ window.managedUI = (() => {
   function backupSummary(s){
     const latest=s.backups.reduce((a,b)=>!a||String(b.created)>String(a.created)?b:a,null);
     const box=$('mg-last-archive');
-    const stamp=JSON.stringify(latest);
+    const stamp=JSON.stringify([latest,s.web_art_version]);
     if(box.dataset.key!==stamp){
       box.dataset.key=stamp;
       const title=latest?date(latest.created):'Копий пока нет';
@@ -366,7 +371,7 @@ window.managedUI = (() => {
   logs.innerHTML='<div class="mg-log-buttons">'+logTopics.map(([label],k)=>'<button data-m-log="'+k+'">'+label+'</button>').join('')+
     '</div><div class="mg-columns"><div id="mg-log-list"></div><article id="mg-log-detail" class="mg-box"></article></div>';
   function showJournal(s){
-    const stamp=JSON.stringify([s.events,selectedEvent,topic]);
+    const stamp=JSON.stringify([s.events,selectedEvent,topic,s.web_art_version]);
     if(stamp===keyEvents)return;
     const target=$('mg-log-list'),detail=$('mg-log-detail');
     all('[data-m-log]',logs).forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.mLog===topic)));
@@ -393,8 +398,8 @@ window.managedUI = (() => {
     detail.innerHTML='<div class="mg-image"><img hidden alt=""><span>'+esc(label)+'</span><h2>'+esc(game?.label||'Retro Library')+'</h2>'+
       '<p>'+esc(date(current.time))+'</p></div><p class="mg-message">'+esc(current.message)+'</p>'+
       (game?rows([['Платформа',game.system],['Ядро',game.core_name||game.core],['Сохранений',String(game.save_count||0)]]):'')+go;
-    picture(find('img',detail),[game&&'/api/art/hero?path='+encodeURIComponent(game.path),banner(game?.system||'menu')]);
-    keyEvents=JSON.stringify([s.events,selectedEvent,topic]);
+    picture(find('img',detail),backgrounds(game));
+    keyEvents=JSON.stringify([s.events,selectedEvent,topic,s.web_art_version]);
   }
   const policyAction=()=>ctl('settings','settings-2','Настройки');
   function pageActions(k){
@@ -437,6 +442,8 @@ window.managedUI = (() => {
   });
   function view(k){
     const managed=Object.hasOwn(pages,k);
+    reportId++;
+    reportKey='';
     if(active==='themes'&&k!=='themes')themeGallery.embed(false);
     active=managed?k:'';
     document.body.classList.toggle('rl-managed',managed);
@@ -468,7 +475,7 @@ window.managedUI = (() => {
   }
   function update(k,s){
     if(!active||k!==active)return;
-    if(s.theme_id&&!$('tcurrent').getAttribute('src'))$('mg-theme').textContent=displayTheme(s.theme_id);
+    refreshSummary(s);
     if(k==='themes'&&!galleryLoaded){galleryLoaded=true;profileUI.open()}
     if(k==='themes')profileUI.checkQueue(s.themeQueued);
     if(k==='bios')pageFiles();

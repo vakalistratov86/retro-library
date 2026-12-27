@@ -1,5 +1,6 @@
 """Fail CI when tracked files contain forbidden runtime artifacts or obvious secrets."""
 from pathlib import Path
+import hashlib
 import re
 import subprocess
 
@@ -7,9 +8,20 @@ root = Path(__file__).resolve().parents[1]
 files = subprocess.check_output(['git', 'ls-files', '-z'], cwd=root).decode().split('\0')
 forbidden_suffixes = {'.nes', '.bin', '.iso', '.chd', '.cue', '.rom', '.bios', '.srm', '.dosz', '.tar', '.zip', '.7z', '.rar', '.cache', '.png', '.jpg', '.jpeg'}
 forbidden_dirs = {'data', 'library', 'payload', 'state', 'backups', 'metadata-cache', '__pycache__'}
-problems = []
+# Only these reviewed application templates are allowed. Keep arbitrary
+# archives, game artwork and device exports out of the public tree.
+web_assets = {
+    'web-art/media.zip': '19215eb4e2971392cae17b085e979d20af7bb227fc21262bf27e1bd4385e9039',
+    'web-art/layers.zip': '0f65fd2603f2add80c0e5c2d76baaf30a9c50bda6e222d8f6d2100b89c26b769',
+    'web-art/scenes.zip': '4000157026fe7670a701d4fa7d8164b82f4c3d1ea19d1922712e6ddcf28c6f63',
+}
+problems = [key + ': missing UI asset' for key in web_assets if key not in files]
 for rel in filter(None, files):
     path = root / rel
+    if rel in web_assets:
+        if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != web_assets[rel]:
+            problems.append(rel + ': unexpected UI asset contents')
+        continue
     if path.suffix.lower() in forbidden_suffixes or forbidden_dirs.intersection(Path(rel).parts) or Path(rel).name == '.env':
         problems.append(rel + ': runtime/binary artifact')
         continue

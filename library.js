@@ -49,15 +49,15 @@ const libraryUI = (() => {
 
   const imageURL = (path,g) => '/cover/' + encodeURIComponent(path) + '?v=' + encodeURIComponent(g.art_version || '');
   const artURL = (kind,g) => '/api/art/' + kind + '?' + new URLSearchParams({
-    path:g.path, v:g.art_version || '', theme:state?.theme_id || ''
+    path:g.path, v:g.art_version || ''
   });
-  const backdrop = g => '/api/art/banner?' + new URLSearchParams({system:g.system,theme:state?.theme_id || '',v:state?.theme_version || ''});
+  const backdrop = g => '/api/art/banner?' + new URLSearchParams({system:g.system,v:state?.web_art_version || ''});
   function art(g, flat=false) {
     const path = g.cover || g.artwork?.[0];
     const url = path && imageURL(path,g);
-    // Installed card templates can draw a labelled cartridge even without a box scan.
-    const source = !flat && (url || state?.theme_id) ? artURL('card',g) : url;
-    const loading = !flat && url && state?.theme_id ? '<img loading="lazy" class="rl-plain" src="'+esc(url)+'" alt="">' : '';
+    // The built-in media templates also handle games without a box scan.
+    const source = flat ? url : artURL('card',g);
+    const loading = !flat && url ? '<img loading="lazy" class="rl-plain" src="'+esc(url)+'" alt="">' : '';
     const picture = source ? `<img loading="lazy" decoding="async" src="${esc(source)}"
         ${!flat && url ? `data-rl-fallback="${esc(url)}"` : ''} alt="">` : '';
     return `<span class="rl-art${picture ? '' : ' rl-missing'}">${loading}${picture}
@@ -88,7 +88,7 @@ const libraryUI = (() => {
   },true);
   Object.assign(window,{
     rlFavorite:marked, rlToggleFavorite:toggleFavorite, isFavorite:g=>marked(g.path),
-    toggleFavorite:g=>toggleFavorite(g.path), rlArt:art, rlBackdrop:backdrop
+    toggleFavorite:g=>toggleFavorite(g.path), rlArt:art, rlBackdrop:backdrop, rlCardURL:g=>artURL('card',g)
   });
 
   function setup() {

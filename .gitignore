@@ -39,3 +39,6 @@ metadata-cache/
 *.cache
 *.partial
 *.log
+!web-art/media.zip
+!web-art/layers.zip
+!web-art/scenes.zip

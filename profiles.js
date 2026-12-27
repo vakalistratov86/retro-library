@@ -92,10 +92,10 @@ function render(){
  const diff=selected.changes;
  const cover=document.querySelector('#profile-detail .intro');
  const system=selected.system&&selected.system!=='all'?selected.system:'menu';
- const pack=state?.theme_id;
+ const pack=state?.web_art_version||'';
  if(cover.dataset.system!==system+'|'+pack){
   cover.dataset.system=system+'|'+pack;
-  cover.style.backgroundImage=pack?'linear-gradient(90deg, #191c22fa 25%, #191c22ac 75%, #191c22b3),url("/api/art/banner?system='+encodeURIComponent(system)+'&theme='+encodeURIComponent(pack)+'")':'';
+  cover.style.backgroundImage='linear-gradient(90deg, #191c22fa 25%, #191c22ac 75%, #191c22b3),url("'+window.rlBackdrop({system})+'")';
  }
  $('title').textContent=selected.name;
  $('description').textContent=selected.desc||'Сохранено с Apple TV · '+date(selected.created);

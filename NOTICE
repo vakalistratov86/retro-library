@@ -39,3 +39,8 @@ Sources include ES-DE System Logos, RetroPie and Wikimedia. See the complete
 list of credits, adjustments and custom labels for each platform:
 https://github.com/vakalistratov86/retroarch-themes/blob/v2.1.0/ATTRIBUTION.txt
 Third-party marks belong to their respective owners. No endorsement is implied.
+
+The built-in web-art templates and scenes use the project's After Credits 2.4.0
+media, projections and backgrounds from RetroArch Themes by vakalistratov86.
+No game covers or player data are included. The embedded Alegreya Sans font
+is distributed under the SIL Open Font License in web-art/OFL.txt.

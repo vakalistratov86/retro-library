@@ -15,7 +15,7 @@ window.rlGame = (() => {
   const icon = (name, width=19) => window.rlIcon(name, width);
   const basename = path => path.split('/').pop();
   const current = () => state?.games.find(g => g.path === detailPath);
-  const banner = g => '/api/art/hero?'+new URLSearchParams({path:g.path,v:g.art_version||'',theme:state.theme_id||''});
+  const banner = g => '/api/art/hero?'+new URLSearchParams({path:g.path,v:g.art_version||''});
   const fmt = t => {
     const value = new Date(typeof t === 'number' && t < 1e11 ? t*1000 : t);
     return !t || isNaN(value) ? '—' : value.toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'});
@@ -137,10 +137,10 @@ window.rlGame = (() => {
   function artwork(g) {
     const preview = g.banner ? `<button type="button" class="gd-landscape" data-gd="zoom-banner" aria-label="Увеличить фон карточки"><img src="${E(banner(g))}" alt="">${icon('expand',18)}</button>` : '';
     return headline('Оформление',link('about','Источники')+button('upload','upload','Загрузить обложку PNG','gd-gold'),
-      'В библиотеке остаются оригиналы изображений. Миниатюры RetroArch зависят от выбранной темы.')+
+      'Тема RetroArch меняет оформление только на Apple TV. Здесь показана карточка Retro Library.')+
       `<div class="gd-media">${media(g).map(imageBox).join('')}
-        <figure><button type="button" class="gd-image gd-example" data-gd="themes">${window.rlArt(g)}</button>
-          <figcaption>Оформление на ТВ</figcaption></figure></div>
+        <figure><button type="button" class="gd-image gd-example" data-gd="zoom-card" aria-label="Увеличить карточку Retro Library">${window.rlArt(g)}</button>
+          <figcaption>В Retro Library</figcaption></figure></div>
         <div class="gd-box gd-wallpaper">${preview}
           <div><h3>Фон карточки</h3><p>${g.banner?'Выбрано изображение для этой игры.':'Используется фон платформы.'}
             Для карточки и главной страницы подойдёт широкое изображение PNG до 10 МБ.</p></div>
@@ -454,6 +454,8 @@ window.rlGame = (() => {
       case 'favorite': await window.rlToggleFavorite(g.path);render();break;
       case 'upload':
         coverGame=g;$('cover-input').click();break;
+      case 'zoom-card':
+        showDialog('В Retro Library',g.label,`<img class="gd-zoom" alt="" src="${E(window.rlCardURL(g))}">`);break;
       case 'zoom-banner':
         showDialog('Фон карточки',g.label,`<img class="gd-zoom" alt="" src="${E(banner(g))}">`);break;
       case 'pick-banner': {

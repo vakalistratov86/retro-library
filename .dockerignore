@@ -38,3 +38,5 @@
 !fonts/
 !fonts/**
 !save_archive.py
+!web-art/
+!web-art/**
